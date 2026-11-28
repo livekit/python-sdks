@@ -141,6 +141,41 @@ def test_audio_source_cross_thread_clear_queue() -> None:
     asyncio.run(_run())
 
 
+def test_audio_source_cross_thread_aclose_releases_waiter() -> None:
+    # The #832 workaround: while the source's loop waits for playout, another thread
+    # closes the source with asyncio.run(source.aclose()). The playout future belongs to
+    # the source's loop, so it must be released there. Debug mode on both loops turns a
+    # release from the wrong thread into a RuntimeError, as asyncio reports it.
+    source = rtc.AudioSource(48000, 1)
+    frame = rtc.AudioFrame.create(48000, 1, 48000)  # 1s of audio keeps the waiter pending
+    errors: list[BaseException] = []
+
+    def _aclose_in_other_thread() -> None:
+        try:
+            asyncio.run(source.aclose(), debug=True)
+        except BaseException as e:
+            errors.append(e)
+
+    async def _run() -> None:
+        await source.capture_frame(frame)
+        waiter = asyncio.ensure_future(source.wait_for_playout())
+        await asyncio.sleep(0)
+        assert not waiter.done()
+
+        t = threading.Thread(target=_aclose_in_other_thread)
+        t.start()
+        await asyncio.to_thread(t.join)  # keep the source's loop running meanwhile
+
+        await asyncio.wait_for(waiter, timeout=2.0)
+
+    asyncio.run(_run(), debug=True)
+
+    assert errors == []
+    assert source._ffi_handle.disposed
+    assert source._join_fut is None
+    assert source._join_handle is None
+
+
 def test_audio_source_clear_queue_does_not_cancel_subsequent_capture() -> None:
     source = rtc.AudioSource(48000, 1, queue_size_ms=10000)
     frame1 = rtc.AudioFrame.create(48000, 1, 48000)

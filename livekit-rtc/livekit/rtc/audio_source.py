@@ -244,6 +244,8 @@ class AudioSource:
 
         This method cleans up resources associated with the audio source.
         """
-        self._release_waiter()
+        # aclose() may run on another thread's loop (asyncio.run(source.aclose()), see
+        # #832); the playout waiter belongs to the source's loop and is released there.
+        self._release_waiter_threadsafe()
         if not getattr(self._ffi_handle, "disposed", False):
             await asyncio.to_thread(self._ffi_handle.dispose)
