@@ -33,7 +33,7 @@ def test_publish_data_parameter_default_is_none() -> None:
 
 
 @pytest.mark.asyncio
-async def test_publish_data_accepts_none_and_sequences(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_publish_data_accepts_none_and_lists(monkeypatch: pytest.MonkeyPatch) -> None:
     lp = _create_local_participant()
     captured_requests: list[proto_ffi.FfiRequest] = []
 
@@ -67,10 +67,12 @@ async def test_publish_data_accepts_none_and_sequences(monkeypatch: pytest.Monke
     await lp.publish_data(b"msg3", destination_identities=[])
     assert list(captured_requests[-1].publish_data.destination_identities) == []
 
-    # 4. List of identities
-    await lp.publish_data(b"msg4", destination_identities=["user1", "user2"])
+    # 4. List of identities, left unmodified
+    identities = ["user1", "user2"]
+    await lp.publish_data(b"msg4", destination_identities=identities)
     assert list(captured_requests[-1].publish_data.destination_identities) == ["user1", "user2"]
+    assert identities == ["user1", "user2"]
 
-    # 5. Tuple of identities
-    await lp.publish_data(b"msg5", destination_identities=("user3", "user4"))
-    assert list(captured_requests[-1].publish_data.destination_identities) == ["user3", "user4"]
+    # 5. Omitting it again does not reuse identities from an earlier call
+    await lp.publish_data(b"msg5")
+    assert list(captured_requests[-1].publish_data.destination_identities) == []

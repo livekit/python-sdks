@@ -23,18 +23,7 @@ import enum
 import os
 import mimetypes
 import weakref
-from typing import (
-    List,
-    Union,
-    Callable,
-    Dict,
-    Awaitable,
-    Optional,
-    Mapping,
-    cast,
-    TypeVar,
-    Sequence,
-)
+from typing import List, Union, Callable, Dict, Awaitable, Optional, Mapping, cast, TypeVar
 from abc import abstractmethod, ABC
 
 from ._ffi_client import FfiClient, FfiHandle
@@ -328,7 +317,7 @@ class LocalParticipant(Participant):
         payload: Union[bytes, str],
         *,
         reliable: bool = True,
-        destination_identities: Optional[Sequence[str]] = None,
+        destination_identities: Optional[List[str]] = None,
         topic: str = "",
     ) -> None:
         """
@@ -337,7 +326,7 @@ class LocalParticipant(Participant):
         Args:
             payload (Union[bytes, str]): The data to publish.
             reliable (bool, optional): Whether to send reliably or not. Defaults to True.
-            destination_identities (Optional[Sequence[str]], optional): Sequence of participant identities to send to. Defaults to None.
+            destination_identities (Optional[List[str]], optional): List of participant identities to send to. Defaults to None, which sends to everyone in the room.
             topic (str, optional): The topic under which to publish the data. Defaults to "".
 
         Raises:
