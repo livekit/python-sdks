@@ -237,6 +237,62 @@ def test_once_rejects_async_mock() -> None:
         emitter.once("connected", AsyncMock())
 
 
+class _AsyncCallable:
+    async def __call__(self, *args: Any) -> None:
+        pass
+
+
+def test_rejects_instance_with_async_call() -> None:
+    """An instance whose class defines `async def __call__` is rejected by `.on()` and `.once()`."""
+    emitter = EventEmitter[str]()
+
+    with pytest.raises(ValueError, match=r"Cannot register an async callback with `\.on\(\)`"):
+        emitter.on("connected", _AsyncCallable())
+
+    with pytest.raises(ValueError, match=r"Cannot register an async callback with `\.once\(\)`"):
+        emitter.once("connected", _AsyncCallable())
+
+    # nothing was registered, so emitting creates no never-awaited coroutine
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        emitter.emit("connected")
+
+
+def test_accepts_sync_callable_instance_and_class() -> None:
+    """Sync callable instances stay accepted, and so does a class: calling it only constructs it."""
+    emitter = EventEmitter[str]()
+    calls: list[str] = []
+
+    class SyncCallable:
+        def __call__(self) -> None:
+            calls.append("instance")
+
+    class Constructed:
+        def __init__(self) -> None:
+            calls.append("class")
+
+        async def __call__(self) -> None:
+            pass
+
+    emitter.on("connected", SyncCallable())
+    emitter.once("connected", Constructed)
+
+    emitter.emit("connected")
+    emitter.emit("connected")
+    assert calls == ["instance", "class", "instance"]
+
+
+def test_async_callback_error_says_to_keep_a_task_reference() -> None:
+    emitter = EventEmitter[str]()
+
+    async def on_connected() -> None:
+        pass
+
+    for register in (emitter.on, emitter.once):
+        with pytest.raises(ValueError, match="keep a reference to the returned task"):
+            register("connected", on_connected)
+
+
 class _OrderedHandler:
     """A callable whose hash is fixed, so a set orders it independently of registration."""
 

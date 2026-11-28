@@ -15,12 +15,24 @@ _ASYNCIO_COROUTINE_MARKER = getattr(asyncio.coroutines, "_is_coroutine", None)
 
 
 def _check_async_callback(callback: Callable, method_name: str) -> None:
-    if inspect.iscoroutinefunction(callback) or (
-        _ASYNCIO_COROUTINE_MARKER is not None
-        and getattr(callback, "_is_coroutine", None) is _ASYNCIO_COROUTINE_MARKER
+    if (
+        inspect.iscoroutinefunction(callback)
+        or (
+            _ASYNCIO_COROUTINE_MARKER is not None
+            and getattr(callback, "_is_coroutine", None) is _ASYNCIO_COROUTINE_MARKER
+        )
+        # An instance whose class defines `async def __call__`. A class itself is left
+        # alone: calling it only constructs an instance, which is synchronous.
+        or (
+            not inspect.isclass(callback)
+            and inspect.iscoroutinefunction(getattr(callback, "__call__", None))
+        )
     ):
         raise ValueError(
-            f"Cannot register an async callback with `.{method_name}()`. Use `asyncio.create_task` within your synchronous callback instead."
+            f"Cannot register an async callback with `.{method_name}()`. Use "
+            "`asyncio.create_task` within your synchronous callback instead, and keep a "
+            "reference to the returned task until it finishes: the event loop only holds "
+            "a weak reference, so an unreferenced task can be garbage-collected early."
         )
 
 
