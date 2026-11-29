@@ -1,4 +1,5 @@
 import asyncio
+import functools
 import inspect
 from typing import Any, Callable, Dict, Optional, Generic, TypeVar
 
@@ -15,17 +16,22 @@ _ASYNCIO_COROUTINE_MARKER = getattr(asyncio.coroutines, "_is_coroutine", None)
 
 
 def _check_async_callback(callback: Callable, method_name: str) -> None:
+    # A partial is checked by what it wraps, since that is what calling it runs.
+    target = callback
+    while isinstance(target, functools.partial):
+        target = target.func
+
     if (
-        inspect.iscoroutinefunction(callback)
+        inspect.iscoroutinefunction(target)
         or (
             _ASYNCIO_COROUTINE_MARKER is not None
-            and getattr(callback, "_is_coroutine", None) is _ASYNCIO_COROUTINE_MARKER
+            and getattr(target, "_is_coroutine", None) is _ASYNCIO_COROUTINE_MARKER
         )
         # An instance whose class defines `async def __call__`. A class itself is left
         # alone: calling it only constructs an instance, which is synchronous.
         or (
-            not inspect.isclass(callback)
-            and inspect.iscoroutinefunction(getattr(callback, "__call__", None))
+            not inspect.isclass(target)
+            and inspect.iscoroutinefunction(getattr(target, "__call__", None))
         )
     ):
         raise ValueError(

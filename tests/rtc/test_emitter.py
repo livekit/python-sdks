@@ -282,6 +282,31 @@ def test_accepts_sync_callable_instance_and_class() -> None:
     assert calls == ["instance", "class", "instance"]
 
 
+def test_partial_is_checked_by_what_it_wraps() -> None:
+    """A partial of an async callable instance is rejected; one of a sync instance is not."""
+    emitter = EventEmitter[str]()
+
+    for wrapped in (
+        functools.partial(_AsyncCallable(), "label"),
+        functools.partial(functools.partial(_AsyncCallable(), "label")),
+    ):
+        with pytest.raises(ValueError, match=r"`\.on\(\)`"):
+            emitter.on("connected", wrapped)
+        with pytest.raises(ValueError, match=r"`\.once\(\)`"):
+            emitter.once("connected", wrapped)
+
+    calls: list[str] = []
+
+    class SyncCallable:
+        def __call__(self, label: str) -> None:
+            calls.append(label)
+
+    emitter.on("connected", functools.partial(SyncCallable(), "on"))
+    emitter.once("connected", functools.partial(SyncCallable(), "once"))
+    emitter.emit("connected")
+    assert calls == ["on", "once"]
+
+
 def test_async_callback_error_says_to_keep_a_task_reference() -> None:
     emitter = EventEmitter[str]()
 
