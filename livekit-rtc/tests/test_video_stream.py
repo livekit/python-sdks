@@ -17,6 +17,8 @@ from __future__ import annotations
 import asyncio
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from livekit import rtc
 from livekit.rtc._ffi_client import FfiClient
 from livekit.rtc._proto import ffi_pb2 as proto_ffi
@@ -97,5 +99,46 @@ async def test_video_stream_eos_does_not_evict_last_frame_at_capacity_one() -> N
             assert len(frames) == 1
             assert frames[0].frame is mock_frame
             assert frames[0].timestamp_us == 1000
+
+            await video_stream.aclose()
+
+
+async def test_video_stream_delivers_buffered_frame_after_producer_finished() -> None:
+    # The consumer asks for the next frame only after the track has ended: the frame
+    # still buffered must be delivered before iteration stops.
+    track = MagicMock(spec=rtc.Track)
+    stream_info = MagicMock()
+    stream_info.handle.id = 67890
+    stream_info.info = MagicMock()
+
+    with patch.object(rtc.VideoStream, "_create_owned_stream", return_value=stream_info):
+        video_stream = rtc.VideoStream(track, capacity=1)
+        video_stream._ffi_handle._disposed = True
+
+        mock_frame = MagicMock(spec=rtc.VideoFrame)
+        with patch.object(rtc.VideoFrame, "_from_owned_info", return_value=mock_frame):
+            frame_event = proto_ffi.FfiEvent()
+            frame_event.video_stream_event.stream_handle = 67890
+            frame_event.video_stream_event.frame_received.timestamp_us = 2000
+            frame_event.video_stream_event.frame_received.rotation = (
+                proto_video_frame.VideoRotation.VIDEO_ROTATION_0
+            )
+            FfiClient.instance.queue.put(frame_event)
+
+            eos_event = proto_ffi.FfiEvent()
+            eos_event.video_stream_event.stream_handle = 67890
+            eos_event.video_stream_event.eos.CopyFrom(proto_video_frame.VideoStreamEOS())
+            FfiClient.instance.queue.put(eos_event)
+
+            # Let the producer handle both events and finish before reading
+            await asyncio.wait_for(asyncio.shield(video_stream._task), timeout=2.0)
+
+            frames = [frame async for frame in video_stream]
+            assert [f.timestamp_us for f in frames] == [2000]
+            assert frames[0].frame is mock_frame
+
+            # Once drained, further calls stop at once instead of waiting
+            with pytest.raises(StopAsyncIteration):
+                await asyncio.wait_for(video_stream.__anext__(), timeout=1.0)
 
             await video_stream.aclose()

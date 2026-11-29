@@ -185,7 +185,8 @@ class VideoStream:
         return self
 
     async def __anext__(self) -> VideoFrameEvent:
-        if self._task.done():
+        # Frames buffered before the stream ended are still delivered.
+        if self._task.done() and self._queue.empty():
             raise StopAsyncIteration
 
         item = await self._queue.get()
