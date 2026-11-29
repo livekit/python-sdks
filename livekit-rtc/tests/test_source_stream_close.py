@@ -16,10 +16,13 @@ from __future__ import annotations
 
 import asyncio
 import threading
+import time
 
 import pytest
 
 from livekit import rtc
+from livekit.rtc._ffi_client import FfiClient
+from livekit.rtc._proto import ffi_pb2 as proto_ffi
 
 
 @pytest.mark.asyncio
@@ -204,6 +207,91 @@ def test_audio_source_clear_queue_does_not_cancel_subsequent_capture() -> None:
         await source.aclose()
 
     asyncio.run(_run())
+
+
+def test_audio_source_cross_thread_clear_then_capture_releases_cleared_waiter() -> None:
+    # A waiter for cleared audio is released by the clear, even when a new frame is
+    # captured on the source's loop before the clear's callback has run there.
+    source = rtc.AudioSource(48000, 1, queue_size_ms=10000)
+    frame_a = rtc.AudioFrame.create(48000, 1, 48000)  # 1s
+    frame_b = rtc.AudioFrame.create(48000, 1, 96000)  # 2s
+
+    async def _run() -> None:
+        await source.capture_frame(frame_a)
+        waiter_a = asyncio.ensure_future(source.wait_for_playout())
+        await asyncio.sleep(0)
+
+        t = threading.Thread(target=source.clear_queue)
+        t.start()
+        t.join()  # blocks this loop, so the clear's callback is still queued
+
+        # Awaiting the coroutine directly runs its synchronous part before yielding.
+        await source.capture_frame(frame_b)
+
+        await asyncio.wait_for(waiter_a, timeout=0.5)
+
+        # The replacement audio keeps its own duration, future and timer.
+        assert source._join_fut is not None
+        assert not source._join_fut.done()
+        assert source._join_handle is not None
+        assert source.queued_duration > 1.5
+
+        await source.aclose()
+
+    asyncio.run(_run())
+
+
+def test_audio_source_capture_on_new_loop_keeps_full_frame_duration() -> None:
+    # The first loop closes while its playout timer is pending, so the timer that resets
+    # the backlog never runs. The idle time since then must not shorten the next frame.
+    source = rtc.AudioSource(48000, 1)
+    frame = rtc.AudioFrame.create(48000, 1, 4800)  # 100 ms
+
+    async def _capture() -> None:
+        await source.capture_frame(frame)
+
+    asyncio.run(_capture())
+    time.sleep(0.3)
+
+    async def _capture_and_wait() -> None:
+        await source.capture_frame(frame)
+        assert source._q_size == pytest.approx(0.1)
+
+        waiter = asyncio.ensure_future(source.wait_for_playout())
+        await asyncio.sleep(0.02)
+        assert not waiter.done()
+        await asyncio.wait_for(waiter, timeout=2.0)
+        await source.aclose()
+
+    asyncio.run(_capture_and_wait())
+
+
+def test_audio_source_native_requests_hold_the_playout_lock(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # capture_frame() and clear_queue() submit their native request under the lock that
+    # guards the playout state, so a clear cannot land between a capture's state update
+    # and its submission, nor a capture between the native clear and the state reset.
+    source = rtc.AudioSource(48000, 1)
+    client: FfiClient = FfiClient.instance
+    real_request = client.request
+    lock_held: dict[str, bool] = {}
+
+    def request(req: proto_ffi.FfiRequest) -> proto_ffi.FfiResponse:
+        kind = req.WhichOneof("message")
+        if kind in ("capture_audio_frame", "clear_audio_buffer"):
+            lock_held[kind] = source._lock.locked()
+        return real_request(req)
+
+    monkeypatch.setattr(client, "request", request)
+
+    async def _run() -> None:
+        await source.capture_frame(rtc.AudioFrame.create(48000, 1, 480))
+        source.clear_queue()
+        await source.aclose()
+
+    asyncio.run(_run())
+    assert lock_held == {"capture_audio_frame": True, "clear_audio_buffer": True}
 
 
 def test_audio_source_cross_thread_clear_queue_resets_queued_duration() -> None:
