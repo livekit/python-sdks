@@ -232,10 +232,13 @@ class AudioSource:
         audio queue is empty.
         """
 
-        if self._join_fut is None:
+        # One read: clear_queue() on another thread may detach the future at any point,
+        # and it still releases the detached one.
+        fut = self._join_fut
+        if fut is None:
             return
 
-        await asyncio.shield(self._join_fut)
+        await asyncio.shield(fut)
 
     def _release_waiter(self, gen: int | None = None) -> None:
         with self._lock:
