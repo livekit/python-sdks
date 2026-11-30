@@ -21,7 +21,7 @@ jobs:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
         with:
           fetch-depth: 0 # the commit that added a changeset gives its changelog line the PR and author
-      - uses: livekit/verwalter@14fef9bf275fb347702b083d573e4a1f09bf0ef4 # v0.32.0-rc.2
+      - uses: livekit/verwalter@fdd5d50cee3ed37bc946d01925ef391c03d48619 # v0.32.0
         with:
           command: pr
           # A GitHub App token lets the release PRs trigger CI; the default
