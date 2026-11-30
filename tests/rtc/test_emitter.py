@@ -186,6 +186,138 @@ def test_on_rejects_async_mock() -> None:
         emitter.on("connected", AsyncMock())
 
 
+def test_once_rejects_async_callback() -> None:
+    """`.once()` refuses coroutine functions, however they are spelled."""
+    EventTypes = Literal["connected"]
+
+    emitter = EventEmitter[EventTypes]()
+
+    async def on_connected() -> None:
+        pass
+
+    with pytest.raises(ValueError, match="Cannot register an async callback"):
+        emitter.once("connected", on_connected)
+
+    with pytest.raises(ValueError, match="Cannot register an async callback"):
+        emitter.once("connected", functools.partial(on_connected))
+
+    with pytest.raises(ValueError, match="Cannot register an async callback"):
+
+        @emitter.once("connected")
+        async def on_connected_decorated() -> None:
+            pass
+
+
+def test_once_rejects_sentinel_tagged_callback() -> None:
+    """A callable tagged with asyncio's private coroutine sentinel is rejected by `.once()`."""
+    marker = getattr(asyncio.coroutines, "_is_coroutine", None)
+    if marker is None:
+        pytest.skip("asyncio.coroutines._is_coroutine is not defined on this Python")
+
+    EventTypes = Literal["connected"]
+
+    emitter = EventEmitter[EventTypes]()
+
+    def on_connected() -> None:
+        pass
+
+    on_connected._is_coroutine = marker  # type: ignore[attr-defined]
+
+    with pytest.raises(ValueError, match="Cannot register an async callback"):
+        emitter.once("connected", on_connected)
+
+
+def test_once_rejects_async_mock() -> None:
+    """`AsyncMock` is rejected by `.once()` on every supported version."""
+    EventTypes = Literal["connected"]
+
+    emitter = EventEmitter[EventTypes]()
+
+    with pytest.raises(ValueError, match="Cannot register an async callback"):
+        emitter.once("connected", AsyncMock())
+
+
+class _AsyncCallable:
+    async def __call__(self, *args: Any) -> None:
+        pass
+
+
+def test_rejects_instance_with_async_call() -> None:
+    """An instance whose class defines `async def __call__` is rejected by `.on()` and `.once()`."""
+    emitter = EventEmitter[str]()
+
+    with pytest.raises(ValueError, match=r"Cannot register an async callback with `\.on\(\)`"):
+        emitter.on("connected", _AsyncCallable())
+
+    with pytest.raises(ValueError, match=r"Cannot register an async callback with `\.once\(\)`"):
+        emitter.once("connected", _AsyncCallable())
+
+    # nothing was registered, so emitting creates no never-awaited coroutine
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        emitter.emit("connected")
+
+
+def test_accepts_sync_callable_instance_and_class() -> None:
+    """Sync callable instances stay accepted, and so does a class: calling it only constructs it."""
+    emitter = EventEmitter[str]()
+    calls: list[str] = []
+
+    class SyncCallable:
+        def __call__(self) -> None:
+            calls.append("instance")
+
+    class Constructed:
+        def __init__(self) -> None:
+            calls.append("class")
+
+        async def __call__(self) -> None:
+            pass
+
+    emitter.on("connected", SyncCallable())
+    emitter.once("connected", Constructed)
+
+    emitter.emit("connected")
+    emitter.emit("connected")
+    assert calls == ["instance", "class", "instance"]
+
+
+def test_partial_is_checked_by_what_it_wraps() -> None:
+    """A partial of an async callable instance is rejected; one of a sync instance is not."""
+    emitter = EventEmitter[str]()
+
+    for wrapped in (
+        functools.partial(_AsyncCallable(), "label"),
+        functools.partial(functools.partial(_AsyncCallable(), "label")),
+    ):
+        with pytest.raises(ValueError, match=r"`\.on\(\)`"):
+            emitter.on("connected", wrapped)
+        with pytest.raises(ValueError, match=r"`\.once\(\)`"):
+            emitter.once("connected", wrapped)
+
+    calls: list[str] = []
+
+    class SyncCallable:
+        def __call__(self, label: str) -> None:
+            calls.append(label)
+
+    emitter.on("connected", functools.partial(SyncCallable(), "on"))
+    emitter.once("connected", functools.partial(SyncCallable(), "once"))
+    emitter.emit("connected")
+    assert calls == ["on", "once"]
+
+
+def test_async_callback_error_says_to_keep_a_task_reference() -> None:
+    emitter = EventEmitter[str]()
+
+    async def on_connected() -> None:
+        pass
+
+    for register in (emitter.on, emitter.once):
+        with pytest.raises(ValueError, match="keep a reference to the returned task"):
+            register("connected", on_connected)
+
+
 class _OrderedHandler:
     """A callable whose hash is fixed, so a set orders it independently of registration."""
 
