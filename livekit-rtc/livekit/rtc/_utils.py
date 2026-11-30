@@ -46,13 +46,17 @@ def _ensure_compatible_buffer(
     """Validate and normalize a buffer for FFI use.
 
     Sliced memoryviews are materialized because get_address cannot
-    reliably resolve their offset for all buffer types.
+    reliably resolve their offset for all buffer types. So are read-only
+    memoryviews of anything but bytes or bytearray (e.g. a read-only numpy
+    array), whose address get_address cannot take.
     """
     if isinstance(data, memoryview):
         if not data.contiguous:
             raise ValueError("memoryview must be contiguous")
         if data.nbytes != len(data.obj):  # type: ignore[arg-type]
             return bytearray(data) if not data.readonly else bytes(data)
+        if data.readonly and not isinstance(data.obj, (bytes, bytearray)):
+            return bytes(data)
     elif not isinstance(data, (bytes, bytearray)):
         raise TypeError(f"expected bytes, bytearray, or memoryview, got {type(data)}")
     return data
@@ -82,8 +86,9 @@ class RingQueue(Generic[T]):
         self._event = asyncio.Event()
 
     def put(self, item: T) -> None:
-        if self._capacity > 0 and len(self._queue) == self._capacity:
-            self._queue.popleft()
+        if item is not None and self._capacity > 0:
+            while len(self._queue) >= self._capacity:
+                self._queue.popleft()
         self._queue.append(item)
         self._event.set()
 
@@ -92,6 +97,9 @@ class RingQueue(Generic[T]):
             await self._event.wait()
         self._event.clear()
         return self._queue.popleft()
+
+    def empty(self) -> bool:
+        return not self._queue
 
 
 class Queue(asyncio.Queue[T]):
