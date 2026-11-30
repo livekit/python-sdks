@@ -42,6 +42,13 @@
     {
       "matchManagers": ["git-submodules"],
       "minimumReleaseAge": null
+    },
+    {
+      "description": "verwalter is our own release tool: take each release without the quarantine",
+      "matchManagers": ["github-actions"],
+      "matchPackageNames": ["livekit/verwalter"],
+      "groupName": "verwalter",
+      "minimumReleaseAge": null
     }
   ]
 }
