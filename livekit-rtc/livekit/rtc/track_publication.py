@@ -18,6 +18,7 @@ import asyncio
 from ._ffi_client import FfiHandle, FfiClient
 from ._proto import e2ee_pb2 as proto_e2ee
 from ._proto import ffi_pb2 as proto_ffi
+from ._proto import room_pb2 as proto_room
 from ._proto import track_pb2 as proto_track
 from ._proto import track_publication_pb2 as proto_track_pub
 from .track import Track, LocalTrack, RemoteTrack
@@ -139,6 +140,38 @@ class RemoteTrackPublication(TrackPublication):
         req = proto_ffi.FfiRequest()
         req.set_remote_track_publication_quality.track_publication_handle = self._ffi_handle.handle
         req.set_remote_track_publication_quality.quality = quality
+        FfiClient.instance.request(req)
+
+    def set_fec_protection(self, protection: proto_room.FecProtection) -> None:
+        """Request FlexFEC repair packets from the server for this video track.
+
+        Use `FEC_MODE_FIXED` or `FEC_MODE_MINIMUM` with a level (`FEC_LEVEL_LOW`,
+        `FEC_LEVEL_MEDIUM` or `FEC_LEVEL_HIGH`, about 15/25/35% overhead),
+        `FEC_MODE_ADAPTIVE` to follow packet loss, or `FEC_MODE_DISABLED` to
+        stop. The setting changes without renegotiation and is kept across
+        resubscriptions. It only takes effect when downstream FlexFEC is
+        enabled on the server.
+
+        Example:
+            >>> publication.set_fec_protection(
+            ...     rtc.FecProtection(
+            ...         mode=rtc.FecProtectionMode.FEC_MODE_FIXED,
+            ...         level=rtc.FecProtectionLevel.FEC_LEVEL_MEDIUM,
+            ...     )
+            ... )
+
+        Raises:
+            ValueError: if the publication is not a video track.
+        """
+        if self.kind != proto_track.TrackKind.KIND_VIDEO:
+            raise ValueError(
+                f"set_fec_protection is only supported on video publications (sid={self.sid})"
+            )
+        req = proto_ffi.FfiRequest()
+        req.set_remote_track_publication_fec_protection.track_publication_handle = (
+            self._ffi_handle.handle
+        )
+        req.set_remote_track_publication_fec_protection.protection.CopyFrom(protection)
         FfiClient.instance.request(req)
 
     def __repr__(self) -> str:
