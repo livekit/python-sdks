@@ -747,6 +747,11 @@ class Room(EventEmitter[EventTypes]):
             self.emit("connection_state_changed", self._connection_state)
             self.emit("disconnected", reason)
 
+    def _clear_remote_subscriptions(self) -> None:
+        for participant in self._remote_participants.values():
+            for publication in participant.track_publications.values():
+                publication._subscribed = False
+
     async def _listen_task(self) -> None:
         # listen to incoming room events
         while True:
@@ -770,6 +775,9 @@ class Room(EventEmitter[EventTypes]):
             # before processing the next one
             self._room_queue.put_nowait(event)
             await self._room_queue.join()
+
+        # The native stream can end without a disconnected event.
+        self._clear_remote_subscriptions()
 
         # Clean up any pending RPC invocation tasks
         await self._drain_rpc_invocation_tasks()
@@ -1155,11 +1163,11 @@ class Room(EventEmitter[EventTypes]):
         elif which == "connection_state_changed":
             connection_state = event.connection_state_changed.state
             self._connection_state = connection_state
+            if connection_state == ConnectionState.CONN_DISCONNECTED:
+                self._clear_remote_subscriptions()
             self.emit("connection_state_changed", connection_state)
         elif which == "disconnected":
-            for participant in self._remote_participants.values():
-                for remote_publication in participant.track_publications.values():
-                    remote_publication._subscribed = False
+            self._clear_remote_subscriptions()
             self._fail_first_sid(RuntimeError("room disconnected before receiving sid"))
             self.emit("disconnected", event.disconnected.reason)
         elif which == "reconnecting":

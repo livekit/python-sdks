@@ -12,11 +12,13 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-from unittest.mock import patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
 from livekit import rtc
+from livekit.rtc._proto import ffi_pb2 as proto_ffi
+from livekit.rtc._proto import participant_pb2 as proto_participant
 from livekit.rtc._proto import track_pb2 as proto_track
 
 
@@ -66,3 +68,34 @@ def test_failed_request_does_not_change_enabled(publication: rtc.RemoteTrackPubl
         with pytest.raises(RuntimeError, match="request failed"):
             publication.set_enabled(False)
     assert publication.enabled
+
+
+@pytest.mark.asyncio
+async def test_room_eos_clears_remote_subscription(
+    publication: rtc.RemoteTrackPublication,
+) -> None:
+    room = rtc.Room()
+    owned = proto_participant.OwnedParticipant()
+    owned.info.identity = "remote"
+    with patch("livekit.rtc.participant.FfiHandle"):
+        participant = rtc.RemoteParticipant(owned)
+    participant._track_publications[publication.sid] = publication
+    room._remote_participants[participant.identity] = participant
+    publication._subscribed = True
+    assert publication.enabled
+
+    event = proto_ffi.FfiEvent()
+    event.room_event.room_handle = 123
+    event.room_event.eos.SetInParent()
+    queue = MagicMock()
+    queue.get = AsyncMock(return_value=event)
+
+    # Simulate native shutdown without a preceding disconnected event.
+    with (
+        patch.object(room, "_ffi_handle", MagicMock(handle=123)),
+        patch.object(room, "_ffi_queue", queue, create=True),
+    ):
+        await room._listen_task()
+
+    assert not publication.subscribed
+    assert not publication.enabled
