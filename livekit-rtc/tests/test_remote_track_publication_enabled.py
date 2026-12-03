@@ -12,18 +12,31 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
 
-from livekit.rtc import RemoteTrackPublication
+from livekit import rtc
+from livekit.rtc._proto import track_pb2 as proto_track
+
+
+@pytest.fixture
+def publication() -> rtc.RemoteTrackPublication:
+    owned = proto_track.OwnedTrackPublication()
+    owned.handle.id = 123
+    owned.info.sid = "TR_test"
+    owned.info.kind = rtc.TrackKind.KIND_AUDIO
+    # No native handle exists in this unit test. Exercise the real constructor
+    # without attempting to release a fake handle during garbage collection.
+    with patch("livekit.rtc.track_publication.FfiHandle") as handle:
+        handle.return_value.handle = owned.handle.id
+        return rtc.RemoteTrackPublication(owned)
 
 
 @pytest.mark.parametrize("enabled", [False, True])
-def test_set_enabled_sends_publication_request(enabled: bool) -> None:
-    publication = object.__new__(RemoteTrackPublication)
-    publication._ffi_handle = SimpleNamespace(handle=123)  # type: ignore[assignment]
+def test_set_enabled_sends_publication_request(
+    publication: rtc.RemoteTrackPublication, enabled: bool
+) -> None:
     publication._subscribed = True
 
     with patch("livekit.rtc.track_publication.FfiClient") as ffi:
@@ -34,4 +47,22 @@ def test_set_enabled_sends_publication_request(enabled: bool) -> None:
     assert request.WhichOneof("message") == "enable_remote_track_publication"
     assert request.enable_remote_track_publication.track_publication_handle == 123
     assert request.enable_remote_track_publication.enabled is enabled
-    assert publication.subscribed
+    assert publication.enabled is enabled
+
+
+def test_set_enabled_requires_subscription(publication: rtc.RemoteTrackPublication) -> None:
+    assert not publication.enabled
+    with patch("livekit.rtc.track_publication.FfiClient") as ffi:
+        with pytest.raises(RuntimeError, match="unsubscribed track"):
+            publication.set_enabled(False)
+        ffi.instance.request.assert_not_called()
+
+
+def test_failed_request_does_not_change_enabled(publication: rtc.RemoteTrackPublication) -> None:
+    publication._subscribed = True
+    assert publication.enabled
+    with patch("livekit.rtc.track_publication.FfiClient") as ffi:
+        ffi.instance.request.side_effect = RuntimeError("request failed")
+        with pytest.raises(RuntimeError, match="request failed"):
+            publication.set_enabled(False)
+    assert publication.enabled

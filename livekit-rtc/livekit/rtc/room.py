@@ -804,6 +804,8 @@ class Room(EventEmitter[EventTypes]):
             identity = event.participant_disconnected.participant_identity
             rparticipant = self._remote_participants.pop(identity)
             rparticipant._info.disconnect_reason = event.participant_disconnected.disconnect_reason
+            for publication in rparticipant.track_publications.values():
+                publication._subscribed = False
             self.emit("participant_disconnected", rparticipant)
         elif which == "participant_active":
             rp = self._retrieve_remote_participant(event.participant_active.participant_identity)
@@ -902,6 +904,7 @@ class Room(EventEmitter[EventTypes]):
             if rp is not None:
                 rpub = rp._track_publications.pop(sid, None)
                 if rpub is not None:
+                    rpub._subscribed = False
                     self.emit("track_unpublished", rpub, rp)
                 else:
                     logger.debug("track_unpublished for untracked publication sid %s", sid)
@@ -924,6 +927,7 @@ class Room(EventEmitter[EventTypes]):
             )
             if subscribed_participant is not None and subscribed is not None:
                 subscribed._subscribed = True
+                subscribed._enabled = True
                 if track_info.kind == TrackKind.KIND_VIDEO:
                     remote_video_track = RemoteVideoTrack(owned_track_info)
                     remote_video_track._set_room(self)
@@ -1153,6 +1157,9 @@ class Room(EventEmitter[EventTypes]):
             self._connection_state = connection_state
             self.emit("connection_state_changed", connection_state)
         elif which == "disconnected":
+            for participant in self._remote_participants.values():
+                for publication in participant.track_publications.values():
+                    publication._subscribed = False
             self._fail_first_sid(RuntimeError("room disconnected before receiving sid"))
             self.emit("disconnected", event.disconnected.reason)
         elif which == "reconnecting":
