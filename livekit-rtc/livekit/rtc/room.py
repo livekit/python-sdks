@@ -747,6 +747,11 @@ class Room(EventEmitter[EventTypes]):
             self.emit("connection_state_changed", self._connection_state)
             self.emit("disconnected", reason)
 
+    def _clear_remote_subscriptions(self) -> None:
+        for participant in self._remote_participants.values():
+            for publication in participant.track_publications.values():
+                publication._subscribed = False
+
     async def _listen_task(self) -> None:
         # listen to incoming room events
         while True:
@@ -770,6 +775,9 @@ class Room(EventEmitter[EventTypes]):
             # before processing the next one
             self._room_queue.put_nowait(event)
             await self._room_queue.join()
+
+        # The native stream can end without a disconnected event.
+        self._clear_remote_subscriptions()
 
         # Clean up any pending RPC invocation tasks
         await self._drain_rpc_invocation_tasks()
@@ -804,6 +812,8 @@ class Room(EventEmitter[EventTypes]):
             identity = event.participant_disconnected.participant_identity
             rparticipant = self._remote_participants.pop(identity)
             rparticipant._info.disconnect_reason = event.participant_disconnected.disconnect_reason
+            for remote_publication in rparticipant.track_publications.values():
+                remote_publication._subscribed = False
             self.emit("participant_disconnected", rparticipant)
         elif which == "participant_active":
             rp = self._retrieve_remote_participant(event.participant_active.participant_identity)
@@ -902,6 +912,7 @@ class Room(EventEmitter[EventTypes]):
             if rp is not None:
                 rpub = rp._track_publications.pop(sid, None)
                 if rpub is not None:
+                    rpub._subscribed = False
                     self.emit("track_unpublished", rpub, rp)
                 else:
                     logger.debug("track_unpublished for untracked publication sid %s", sid)
@@ -924,6 +935,7 @@ class Room(EventEmitter[EventTypes]):
             )
             if subscribed_participant is not None and subscribed is not None:
                 subscribed._subscribed = True
+                subscribed._enabled = True
                 if track_info.kind == TrackKind.KIND_VIDEO:
                     remote_video_track = RemoteVideoTrack(owned_track_info)
                     remote_video_track._set_room(self)
@@ -1151,8 +1163,11 @@ class Room(EventEmitter[EventTypes]):
         elif which == "connection_state_changed":
             connection_state = event.connection_state_changed.state
             self._connection_state = connection_state
+            if connection_state == ConnectionState.CONN_DISCONNECTED:
+                self._clear_remote_subscriptions()
             self.emit("connection_state_changed", connection_state)
         elif which == "disconnected":
+            self._clear_remote_subscriptions()
             self._fail_first_sid(RuntimeError("room disconnected before receiving sid"))
             self.emit("disconnected", event.disconnected.reason)
         elif which == "reconnecting":

@@ -104,6 +104,7 @@ class RemoteTrackPublication(TrackPublication):
     def __init__(self, owned_info: proto_track.OwnedTrackPublication):
         super().__init__(owned_info)
         self._subscribed = False
+        self._enabled = True
 
     @property
     def track(self) -> Optional[RemoteTrack]:
@@ -113,11 +114,45 @@ class RemoteTrackPublication(TrackPublication):
     def subscribed(self) -> bool:
         return self._subscribed
 
+    @property
+    def enabled(self) -> bool:
+        """Whether the current subscription is locally requested to receive media.
+
+        False when unsubscribed. This is local state, not confirmation that the
+        SFU has applied the setting. A new subscription resets it to True.
+        """
+        return self._subscribed and self._enabled
+
     def set_subscribed(self, subscribed: bool) -> None:
         req = proto_ffi.FfiRequest()
         req.set_subscribed.subscribe = subscribed
         req.set_subscribed.publication_handle = self._ffi_handle.handle
         FfiClient.instance.request(req)
+
+    def set_enabled(self, enabled: bool) -> None:
+        """Enable or disable media delivery for this subscribed remote track.
+
+        Unlike changing the subscription, this retains the subscription and
+        requests a media delivery change without renegotiation. It does not
+        change the publisher's mute state or affect other subscribers.
+        A new subscription resets the local enabled state to True. Repeated
+        calls with the same native local state may not send another SFU update;
+        this is not a mechanism for reconciling server state after reconnect.
+        The request does not confirm that in-flight media has drained or that
+        resumed media has arrived.
+
+        Raises:
+            RuntimeError: if the track is not currently subscribed. Wait for
+                the room's track_subscribed event before calling this method.
+        """
+        if not self.subscribed:
+            raise RuntimeError(f"Cannot set enabled on an unsubscribed track (sid={self.sid})")
+
+        req = proto_ffi.FfiRequest()
+        req.enable_remote_track_publication.track_publication_handle = self._ffi_handle.handle
+        req.enable_remote_track_publication.enabled = enabled
+        FfiClient.instance.request(req)
+        self._enabled = enabled
 
     def set_video_quality(self, quality: "VideoQuality.ValueType") -> None:
         """For simulcasted video tracks, request a specific simulcast layer
