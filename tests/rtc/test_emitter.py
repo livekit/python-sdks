@@ -72,6 +72,23 @@ def test_args() -> None:
         emitter.emit("whatever", 1, 2)
 
 
+def test_on_uses_callable_signature() -> None:
+    emitter = EventEmitter[Literal["update"]]()
+    calls: list[int] = []
+
+    class Handler:
+        def __call__(self, value: int) -> None:
+            calls.append(value)
+
+        def _once_callback(self, *args: int) -> None:
+            pass
+
+    emitter.on("update", Handler())
+    emitter.emit("update", 1, 2, 3)
+
+    assert calls == [1]
+
+
 def test_varargs() -> None:
     EventTypes = Literal["whatever"]
 
@@ -106,6 +123,92 @@ def test_throw() -> None:
         calls.append(True)
 
     emitter.emit("error")
+
+    assert len(calls) == 2
+
+
+def test_type_error_in_handler_is_logged() -> None:
+    EventTypes = Literal["update"]
+
+    emitter = EventEmitter[EventTypes]()
+
+    calls = []
+
+    @emitter.on("update")
+    def on_update(payload: Any) -> None:
+        calls.append(True)
+        payload["user"]["name"]
+
+    @emitter.on("update")
+    def on_update_another(payload: Any) -> None:
+        calls.append(True)
+
+    emitter.emit("update", {"user": None})
+
+    assert len(calls) == 2
+
+
+def test_once_args() -> None:
+    EventTypes = Literal["whatever"]
+
+    emitter = EventEmitter[EventTypes]()
+
+    calls = []
+
+    @emitter.once("whatever")
+    def on_whatever(first: Any, second: Any) -> None:
+        calls.append((first, second))
+
+    with pytest.raises(TypeError):
+        emitter.emit("whatever", 1)
+
+    assert calls == []
+
+
+def test_once_trims_extra_args() -> None:
+    emitter = EventEmitter[Literal["update"]]()
+    calls: list[tuple[str, tuple[int, ...]]] = []
+
+    @emitter.once("update")
+    def once_update(first: int) -> None:
+        calls.append(("once", (first,)))
+
+    @emitter.once("update")
+    def once_update_varargs(*args: int) -> None:
+        calls.append(("once_varargs", args))
+
+    @emitter.on("update")
+    def on_update(*args: int) -> None:
+        calls.append(("on", args))
+
+    emitter.emit("update", 1, 2, 3)
+    emitter.emit("update", 4, 5, 6)
+
+    assert calls == [
+        ("once", (1,)),
+        ("once_varargs", (1, 2, 3)),
+        ("on", (1, 2, 3)),
+        ("on", (4, 5, 6)),
+    ]
+
+
+def test_type_error_in_once_handler_is_logged() -> None:
+    EventTypes = Literal["update"]
+
+    emitter = EventEmitter[EventTypes]()
+
+    calls = []
+
+    @emitter.once("update")
+    def on_update(payload: Any) -> None:
+        calls.append(True)
+        payload["user"]["name"]
+
+    @emitter.on("update")
+    def on_update_another(payload: Any) -> None:
+        calls.append(True)
+
+    emitter.emit("update", {"user": None})
 
     assert len(calls) == 2
 
