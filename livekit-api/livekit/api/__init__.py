@@ -35,11 +35,13 @@ from livekit.protocol.webhook import *
 from livekit.protocol.sip import *
 from livekit.protocol.connector_whatsapp import *
 from livekit.protocol.connector_twilio import *
+from livekit.protocol.connector import *
 
 from .twirp_client import (
     ServerError,
     ServerErrorCode,
     SipCallError,
+    SensitiveInputServerError,
     TwirpError,
     TwirpErrorCode,
 )
@@ -87,4 +89,5 @@ __all__ = [
     "TwirpError",
     "TwirpErrorCode",
     "SipCallError",
+    "SensitiveInputServerError",
 ]

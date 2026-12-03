@@ -17,7 +17,13 @@ from typing import List
 
 import pytest
 
-from livekit.api.twirp_client import TwirpClient
+from livekit.api.twirp_client import (
+    SensitiveInputServerError,
+    ServerError,
+    TwirpClient,
+    _as_sensitive_input_error,
+)
+from livekit.protocol.models import SensitiveInputErrorReason
 from livekit.protocol.room import ListRoomsRequest, ListRoomsResponse
 
 
@@ -67,3 +73,25 @@ def _requested_url(host: str) -> str:
 )
 def test_request_url_keeps_the_base_path(host: str, expected: str) -> None:
     assert _requested_url(host) == f"{expected}/twirp/livekit.RoomService/ListRooms"
+
+
+@pytest.mark.parametrize(
+    ("meta", "reason"),
+    [
+        ("SIE_CALL_NOT_ANSWERED", SensitiveInputErrorReason.SIE_CALL_NOT_ANSWERED),
+        ("SIE_FROM_A_NEWER_SERVER", SensitiveInputErrorReason.SIE_UNKNOWN),
+    ],
+)
+def test_sensitive_input_error_reason(meta: str, reason: int) -> None:
+    err = _as_sensitive_input_error(
+        ServerError(
+            "failed_precondition", "refused", status=412, metadata={"sensitive_input_reason": meta}
+        )
+    )
+    assert isinstance(err, SensitiveInputServerError)
+    assert err.reason == reason
+
+
+def test_error_without_sensitive_input_reason_is_unchanged() -> None:
+    err = ServerError("not_found", "no such call", status=404)
+    assert _as_sensitive_input_error(err) is err

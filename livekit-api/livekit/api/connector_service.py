@@ -17,9 +17,20 @@ from livekit.protocol.connector_twilio import (
     ConnectTwilioCallRequest,
     ConnectTwilioCallResponse,
 )
+from livekit.protocol.connector import (
+    StartConnectorSensitiveInputRequest,
+    StopConnectorSensitiveInputRequest,
+    ListConnectorSensitiveInputsRequest,
+)
+from livekit.protocol.models import (
+    SensitiveInputInfo,
+    StopSensitiveInputResponse,
+    ListSensitiveInputsResponse,
+)
 from ._service import Service
 from ._dial_timeout import DEFAULT_RINGING_TIMEOUT
 from .access_token import VideoGrants
+from .twirp_client import ServerError, _as_sensitive_input_error
 
 SVC = "Connector"
 """@private"""
@@ -164,3 +175,56 @@ class ConnectorService(Service):
             await self._auth_header(VideoGrants(room_create=True)),
             ConnectTwilioCallResponse,
         )
+
+    async def start_connector_sensitive_input(
+        self, request: StartConnectorSensitiveInputRequest
+    ) -> SensitiveInputInfo:
+        """Start sensitive input on a WhatsApp or Twilio call. LiveKit Cloud only, and
+        not supported yet: the server answers unimplemented.
+
+        Raises:
+            SensitiveInputServerError: The server refused the request for a reason in
+                :attr:`SensitiveInputServerError.reason`.
+        """
+        try:
+            return await self._client.request(
+                SVC,
+                "StartConnectorSensitiveInput",
+                request,
+                await self._auth_header(VideoGrants(room_create=True)),
+                SensitiveInputInfo,
+            )
+        except ServerError as e:
+            raise _as_sensitive_input_error(e) from None
+
+    async def stop_connector_sensitive_input(
+        self, request: StopConnectorSensitiveInputRequest
+    ) -> StopSensitiveInputResponse:
+        """Stop a sensitive input on a WhatsApp or Twilio call. LiveKit Cloud only, and
+        not supported yet: the server answers unimplemented."""
+        try:
+            return await self._client.request(
+                SVC,
+                "StopConnectorSensitiveInput",
+                request,
+                await self._auth_header(VideoGrants(room_create=True)),
+                StopSensitiveInputResponse,
+            )
+        except ServerError as e:
+            raise _as_sensitive_input_error(e) from None
+
+    async def list_connector_sensitive_inputs(
+        self, request: ListConnectorSensitiveInputsRequest
+    ) -> ListSensitiveInputsResponse:
+        """List the sensitive inputs active on a WhatsApp or Twilio call. LiveKit Cloud
+        only, and not supported yet: the server answers unimplemented."""
+        try:
+            return await self._client.request(
+                SVC,
+                "ListConnectorSensitiveInputs",
+                request,
+                await self._auth_header(VideoGrants(room_create=True)),
+                ListSensitiveInputsResponse,
+            )
+        except ServerError as e:
+            raise _as_sensitive_input_error(e) from None
