@@ -35,6 +35,11 @@ class BackupCodecPolicy(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     SIMULCAST: _ClassVar[BackupCodecPolicy]
     REGRESSION: _ClassVar[BackupCodecPolicy]
 
+class SensitivityClass(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+    __slots__ = ()
+    SC_NONE: _ClassVar[SensitivityClass]
+    SC_CALL_INPUT: _ClassVar[SensitivityClass]
+
 class TrackType(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
     AUDIO: _ClassVar[TrackType]
@@ -134,6 +139,16 @@ class PacketTrailerFeature(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     PTF_USER_TIMESTAMP: _ClassVar[PacketTrailerFeature]
     PTF_FRAME_ID: _ClassVar[PacketTrailerFeature]
     PTF_USER_DATA: _ClassVar[PacketTrailerFeature]
+
+class SensitiveInputErrorReason(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+    __slots__ = ()
+    SIE_UNKNOWN: _ClassVar[SensitiveInputErrorReason]
+    SIE_DISABLED: _ClassVar[SensitiveInputErrorReason]
+    SIE_INPUT_STOPPED: _ClassVar[SensitiveInputErrorReason]
+    SIE_CALL_NOT_ANSWERED: _ClassVar[SensitiveInputErrorReason]
+    SIE_NO_TELEPHONE_EVENTS: _ClassVar[SensitiveInputErrorReason]
+    SIE_CALL_NOT_FOUND: _ClassVar[SensitiveInputErrorReason]
+    SIE_INPUT_NOT_FOUND: _ClassVar[SensitiveInputErrorReason]
 DEFAULT_AC: AudioCodec
 OPUS: AudioCodec
 AAC: AudioCodec
@@ -148,6 +163,8 @@ IC_JPEG: ImageCodec
 PREFER_REGRESSION: BackupCodecPolicy
 SIMULCAST: BackupCodecPolicy
 REGRESSION: BackupCodecPolicy
+SC_NONE: SensitivityClass
+SC_CALL_INPUT: SensitivityClass
 AUDIO: TrackType
 VIDEO: TrackType
 DATA: TrackType
@@ -212,6 +229,13 @@ TF_PRECONNECT_BUFFER: AudioTrackFeature
 PTF_USER_TIMESTAMP: PacketTrailerFeature
 PTF_FRAME_ID: PacketTrailerFeature
 PTF_USER_DATA: PacketTrailerFeature
+SIE_UNKNOWN: SensitiveInputErrorReason
+SIE_DISABLED: SensitiveInputErrorReason
+SIE_INPUT_STOPPED: SensitiveInputErrorReason
+SIE_CALL_NOT_ANSWERED: SensitiveInputErrorReason
+SIE_NO_TELEPHONE_EVENTS: SensitiveInputErrorReason
+SIE_CALL_NOT_FOUND: SensitiveInputErrorReason
+SIE_INPUT_NOT_FOUND: SensitiveInputErrorReason
 
 class Pagination(_message.Message):
     __slots__ = ("after_id", "limit")
@@ -290,7 +314,7 @@ class PlayoutDelay(_message.Message):
     def __init__(self, enabled: bool = ..., min: _Optional[int] = ..., max: _Optional[int] = ...) -> None: ...
 
 class ParticipantPermission(_message.Message):
-    __slots__ = ("can_subscribe", "can_publish", "can_publish_data", "can_publish_sources", "hidden", "recorder", "can_update_metadata", "agent", "can_subscribe_metrics", "can_manage_agent_session")
+    __slots__ = ("can_subscribe", "can_publish", "can_publish_data", "can_publish_sources", "hidden", "recorder", "can_update_metadata", "agent", "can_subscribe_metrics", "can_manage_agent_session", "can_receive_sensitive_data")
     CAN_SUBSCRIBE_FIELD_NUMBER: _ClassVar[int]
     CAN_PUBLISH_FIELD_NUMBER: _ClassVar[int]
     CAN_PUBLISH_DATA_FIELD_NUMBER: _ClassVar[int]
@@ -301,6 +325,7 @@ class ParticipantPermission(_message.Message):
     AGENT_FIELD_NUMBER: _ClassVar[int]
     CAN_SUBSCRIBE_METRICS_FIELD_NUMBER: _ClassVar[int]
     CAN_MANAGE_AGENT_SESSION_FIELD_NUMBER: _ClassVar[int]
+    CAN_RECEIVE_SENSITIVE_DATA_FIELD_NUMBER: _ClassVar[int]
     can_subscribe: bool
     can_publish: bool
     can_publish_data: bool
@@ -311,7 +336,8 @@ class ParticipantPermission(_message.Message):
     agent: bool
     can_subscribe_metrics: bool
     can_manage_agent_session: bool
-    def __init__(self, can_subscribe: bool = ..., can_publish: bool = ..., can_publish_data: bool = ..., can_publish_sources: _Optional[_Iterable[_Union[TrackSource, str]]] = ..., hidden: bool = ..., recorder: bool = ..., can_update_metadata: bool = ..., agent: bool = ..., can_subscribe_metrics: bool = ..., can_manage_agent_session: bool = ...) -> None: ...
+    can_receive_sensitive_data: _containers.RepeatedScalarFieldContainer[SensitivityClass]
+    def __init__(self, can_subscribe: bool = ..., can_publish: bool = ..., can_publish_data: bool = ..., can_publish_sources: _Optional[_Iterable[_Union[TrackSource, str]]] = ..., hidden: bool = ..., recorder: bool = ..., can_update_metadata: bool = ..., agent: bool = ..., can_subscribe_metrics: bool = ..., can_manage_agent_session: bool = ..., can_receive_sensitive_data: _Optional[_Iterable[_Union[SensitivityClass, str]]] = ...) -> None: ...
 
 class ParticipantInfo(_message.Message):
     __slots__ = ("sid", "identity", "state", "tracks", "metadata", "joined_at", "joined_at_ms", "name", "version", "permission", "region", "is_publisher", "kind", "attributes", "disconnect_reason", "kind_details", "data_tracks", "client_protocol", "capabilities")
@@ -613,13 +639,20 @@ class VideoLayer(_message.Message):
     def __init__(self, quality: _Optional[_Union[VideoQuality, str]] = ..., width: _Optional[int] = ..., height: _Optional[int] = ..., bitrate: _Optional[int] = ..., ssrc: _Optional[int] = ..., spatial_layer: _Optional[int] = ..., rid: _Optional[str] = ..., repair_ssrc: _Optional[int] = ...) -> None: ...
 
 class DataPacket(_message.Message):
-    __slots__ = ("kind", "participant_identity", "destination_identities", "user", "speaker", "sip_dtmf", "transcription", "metrics", "chat_message", "rpc_request", "rpc_ack", "rpc_response", "stream_header", "stream_chunk", "stream_trailer", "encrypted_packet", "sequence", "participant_sid")
+    __slots__ = ("kind", "participant_identity", "destination_identities", "user", "speaker", "sip_dtmf", "transcription", "metrics", "chat_message", "rpc_request", "rpc_ack", "rpc_response", "stream_header", "stream_chunk", "stream_trailer", "encrypted_packet", "sequence", "participant_sid", "metadata")
     class Kind(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
         __slots__ = ()
         RELIABLE: _ClassVar[DataPacket.Kind]
         LOSSY: _ClassVar[DataPacket.Kind]
     RELIABLE: DataPacket.Kind
     LOSSY: DataPacket.Kind
+    class MetadataEntry(_message.Message):
+        __slots__ = ("key", "value")
+        KEY_FIELD_NUMBER: _ClassVar[int]
+        VALUE_FIELD_NUMBER: _ClassVar[int]
+        key: str
+        value: bytes
+        def __init__(self, key: _Optional[str] = ..., value: _Optional[bytes] = ...) -> None: ...
     KIND_FIELD_NUMBER: _ClassVar[int]
     PARTICIPANT_IDENTITY_FIELD_NUMBER: _ClassVar[int]
     DESTINATION_IDENTITIES_FIELD_NUMBER: _ClassVar[int]
@@ -638,6 +671,7 @@ class DataPacket(_message.Message):
     ENCRYPTED_PACKET_FIELD_NUMBER: _ClassVar[int]
     SEQUENCE_FIELD_NUMBER: _ClassVar[int]
     PARTICIPANT_SID_FIELD_NUMBER: _ClassVar[int]
+    METADATA_FIELD_NUMBER: _ClassVar[int]
     kind: DataPacket.Kind
     participant_identity: str
     destination_identities: _containers.RepeatedScalarFieldContainer[str]
@@ -656,7 +690,8 @@ class DataPacket(_message.Message):
     encrypted_packet: EncryptedPacket
     sequence: int
     participant_sid: str
-    def __init__(self, kind: _Optional[_Union[DataPacket.Kind, str]] = ..., participant_identity: _Optional[str] = ..., destination_identities: _Optional[_Iterable[str]] = ..., user: _Optional[_Union[UserPacket, _Mapping]] = ..., speaker: _Optional[_Union[ActiveSpeakerUpdate, _Mapping]] = ..., sip_dtmf: _Optional[_Union[SipDTMF, _Mapping]] = ..., transcription: _Optional[_Union[Transcription, _Mapping]] = ..., metrics: _Optional[_Union[_metrics.MetricsBatch, _Mapping]] = ..., chat_message: _Optional[_Union[ChatMessage, _Mapping]] = ..., rpc_request: _Optional[_Union[RpcRequest, _Mapping]] = ..., rpc_ack: _Optional[_Union[RpcAck, _Mapping]] = ..., rpc_response: _Optional[_Union[RpcResponse, _Mapping]] = ..., stream_header: _Optional[_Union[DataStream.Header, _Mapping]] = ..., stream_chunk: _Optional[_Union[DataStream.Chunk, _Mapping]] = ..., stream_trailer: _Optional[_Union[DataStream.Trailer, _Mapping]] = ..., encrypted_packet: _Optional[_Union[EncryptedPacket, _Mapping]] = ..., sequence: _Optional[int] = ..., participant_sid: _Optional[str] = ...) -> None: ...
+    metadata: _containers.ScalarMap[str, bytes]
+    def __init__(self, kind: _Optional[_Union[DataPacket.Kind, str]] = ..., participant_identity: _Optional[str] = ..., destination_identities: _Optional[_Iterable[str]] = ..., user: _Optional[_Union[UserPacket, _Mapping]] = ..., speaker: _Optional[_Union[ActiveSpeakerUpdate, _Mapping]] = ..., sip_dtmf: _Optional[_Union[SipDTMF, _Mapping]] = ..., transcription: _Optional[_Union[Transcription, _Mapping]] = ..., metrics: _Optional[_Union[_metrics.MetricsBatch, _Mapping]] = ..., chat_message: _Optional[_Union[ChatMessage, _Mapping]] = ..., rpc_request: _Optional[_Union[RpcRequest, _Mapping]] = ..., rpc_ack: _Optional[_Union[RpcAck, _Mapping]] = ..., rpc_response: _Optional[_Union[RpcResponse, _Mapping]] = ..., stream_header: _Optional[_Union[DataStream.Header, _Mapping]] = ..., stream_chunk: _Optional[_Union[DataStream.Chunk, _Mapping]] = ..., stream_trailer: _Optional[_Union[DataStream.Trailer, _Mapping]] = ..., encrypted_packet: _Optional[_Union[EncryptedPacket, _Mapping]] = ..., sequence: _Optional[int] = ..., participant_sid: _Optional[str] = ..., metadata: _Optional[_Mapping[str, bytes]] = ...) -> None: ...
 
 class EncryptedPacket(_message.Message):
     __slots__ = ("encryption_type", "iv", "key_index", "encrypted_value")
@@ -1299,3 +1334,25 @@ class SubscribedAudioCodec(_message.Message):
     codec: str
     enabled: bool
     def __init__(self, codec: _Optional[str] = ..., enabled: bool = ...) -> None: ...
+
+class SensitiveInputInfo(_message.Message):
+    __slots__ = ("sensitive_input_id",)
+    SENSITIVE_INPUT_ID_FIELD_NUMBER: _ClassVar[int]
+    sensitive_input_id: str
+    def __init__(self, sensitive_input_id: _Optional[str] = ...) -> None: ...
+
+class StopSensitiveInputResponse(_message.Message):
+    __slots__ = ()
+    def __init__(self) -> None: ...
+
+class ListSensitiveInputsResponse(_message.Message):
+    __slots__ = ("sensitive_inputs",)
+    SENSITIVE_INPUTS_FIELD_NUMBER: _ClassVar[int]
+    sensitive_inputs: _containers.RepeatedCompositeFieldContainer[SensitiveInputInfo]
+    def __init__(self, sensitive_inputs: _Optional[_Iterable[_Union[SensitiveInputInfo, _Mapping]]] = ...) -> None: ...
+
+class SensitiveInputError(_message.Message):
+    __slots__ = ("reason",)
+    REASON_FIELD_NUMBER: _ClassVar[int]
+    reason: SensitiveInputErrorReason
+    def __init__(self, reason: _Optional[_Union[SensitiveInputErrorReason, str]] = ...) -> None: ...
