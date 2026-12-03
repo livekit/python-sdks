@@ -804,8 +804,8 @@ class Room(EventEmitter[EventTypes]):
             identity = event.participant_disconnected.participant_identity
             rparticipant = self._remote_participants.pop(identity)
             rparticipant._info.disconnect_reason = event.participant_disconnected.disconnect_reason
-            for publication in rparticipant.track_publications.values():
-                publication._subscribed = False
+            for remote_publication in rparticipant.track_publications.values():
+                remote_publication._subscribed = False
             self.emit("participant_disconnected", rparticipant)
         elif which == "participant_active":
             rp = self._retrieve_remote_participant(event.participant_active.participant_identity)
@@ -1158,8 +1158,8 @@ class Room(EventEmitter[EventTypes]):
             self.emit("connection_state_changed", connection_state)
         elif which == "disconnected":
             for participant in self._remote_participants.values():
-                for publication in participant.track_publications.values():
-                    publication._subscribed = False
+                for remote_publication in participant.track_publications.values():
+                    remote_publication._subscribed = False
             self._fail_first_sid(RuntimeError("room disconnected before receiving sid"))
             self.emit("disconnected", event.disconnected.reason)
         elif which == "reconnecting":
