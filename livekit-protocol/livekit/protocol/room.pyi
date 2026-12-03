@@ -49,14 +49,20 @@ class CreateRoomRequest(_message.Message):
     def __init__(self, name: _Optional[str] = ..., room_preset: _Optional[str] = ..., empty_timeout: _Optional[int] = ..., departure_timeout: _Optional[int] = ..., max_participants: _Optional[int] = ..., node_id: _Optional[str] = ..., metadata: _Optional[str] = ..., tags: _Optional[_Mapping[str, str]] = ..., egress: _Optional[_Union[RoomEgress, _Mapping]] = ..., min_playout_delay: _Optional[int] = ..., max_playout_delay: _Optional[int] = ..., sync_streams: bool = ..., replay_enabled: bool = ..., agents: _Optional[_Iterable[_Union[_agent_dispatch.RoomAgentDispatch, _Mapping]]] = ...) -> None: ...
 
 class RoomEgress(_message.Message):
-    __slots__ = ("room", "participant", "tracks")
+    __slots__ = ("room", "participant", "tracks", "room_egress", "participant_egress", "track_egress")
     ROOM_FIELD_NUMBER: _ClassVar[int]
     PARTICIPANT_FIELD_NUMBER: _ClassVar[int]
     TRACKS_FIELD_NUMBER: _ClassVar[int]
+    ROOM_EGRESS_FIELD_NUMBER: _ClassVar[int]
+    PARTICIPANT_EGRESS_FIELD_NUMBER: _ClassVar[int]
+    TRACK_EGRESS_FIELD_NUMBER: _ClassVar[int]
     room: _egress.RoomCompositeEgressRequest
     participant: _egress.AutoParticipantEgress
     tracks: _egress.AutoTrackEgress
-    def __init__(self, room: _Optional[_Union[_egress.RoomCompositeEgressRequest, _Mapping]] = ..., participant: _Optional[_Union[_egress.AutoParticipantEgress, _Mapping]] = ..., tracks: _Optional[_Union[_egress.AutoTrackEgress, _Mapping]] = ...) -> None: ...
+    room_egress: _egress.StartEgressRequest
+    participant_egress: _egress.ParticipantEgressConfig
+    track_egress: _egress.TrackEgressConfig
+    def __init__(self, room: _Optional[_Union[_egress.RoomCompositeEgressRequest, _Mapping]] = ..., participant: _Optional[_Union[_egress.AutoParticipantEgress, _Mapping]] = ..., tracks: _Optional[_Union[_egress.AutoTrackEgress, _Mapping]] = ..., room_egress: _Optional[_Union[_egress.StartEgressRequest, _Mapping]] = ..., participant_egress: _Optional[_Union[_egress.ParticipantEgressConfig, _Mapping]] = ..., track_egress: _Optional[_Union[_egress.TrackEgressConfig, _Mapping]] = ...) -> None: ...
 
 class RoomAgent(_message.Message):
     __slots__ = ("dispatches",)
