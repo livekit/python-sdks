@@ -119,6 +119,20 @@ class RemoteTrackPublication(TrackPublication):
         req.set_subscribed.publication_handle = self._ffi_handle.handle
         FfiClient.instance.request(req)
 
+    def set_enabled(self, enabled: bool) -> None:
+        """Enable or disable media delivery for this subscribed remote track.
+
+        Unlike changing the subscription, this retains the subscription and
+        requests a media delivery change without renegotiation. It does not
+        change the publisher's mute state or affect other subscribers.
+        Call this after the track is subscribed. The request is not a guarantee
+        that in-flight media has drained or that resumed media has arrived.
+        """
+        req = proto_ffi.FfiRequest()
+        req.enable_remote_track_publication.track_publication_handle = self._ffi_handle.handle
+        req.enable_remote_track_publication.enabled = enabled
+        FfiClient.instance.request(req)
+
     def set_video_quality(self, quality: "VideoQuality.ValueType") -> None:
         """For simulcasted video tracks, request a specific simulcast layer
         from the server. Use one of `rtc.VideoQuality.VIDEO_QUALITY_LOW` (q),
