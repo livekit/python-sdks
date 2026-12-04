@@ -149,6 +149,70 @@ if necessary to avoid overusing network and encoder resources.
 """
 global___DegradationPreference = DegradationPreference
 
+class _FecProtectionMode:
+    ValueType = typing.NewType("ValueType", builtins.int)
+    V: typing_extensions.TypeAlias = ValueType
+
+class _FecProtectionModeEnumTypeWrapper(google.protobuf.internal.enum_type_wrapper._EnumTypeWrapper[_FecProtectionMode.ValueType], builtins.type):
+    DESCRIPTOR: google.protobuf.descriptor.EnumDescriptor
+    FEC_MODE_DISABLED: _FecProtectionMode.ValueType  # 0
+    """No proactive FEC."""
+    FEC_MODE_ADAPTIVE: _FecProtectionMode.ValueType  # 1
+    """Protection follows observed packet loss. Level is ignored."""
+    FEC_MODE_FIXED: _FecProtectionMode.ValueType  # 2
+    """Constant protection at the given level, regardless of packet loss."""
+    FEC_MODE_MINIMUM: _FecProtectionMode.ValueType  # 3
+    """Protection never drops below the given level; it rises adaptively under
+    higher packet loss and returns to that floor once loss subsides.
+    """
+
+class FecProtectionMode(_FecProtectionMode, metaclass=_FecProtectionModeEnumTypeWrapper):
+    """How proactive FlexFEC protection is controlled for a published video track.
+    Values match livekit.FECProtectionMode in the LiveKit protocol.
+    """
+
+FEC_MODE_DISABLED: FecProtectionMode.ValueType  # 0
+"""No proactive FEC."""
+FEC_MODE_ADAPTIVE: FecProtectionMode.ValueType  # 1
+"""Protection follows observed packet loss. Level is ignored."""
+FEC_MODE_FIXED: FecProtectionMode.ValueType  # 2
+"""Constant protection at the given level, regardless of packet loss."""
+FEC_MODE_MINIMUM: FecProtectionMode.ValueType  # 3
+"""Protection never drops below the given level; it rises adaptively under
+higher packet loss and returns to that floor once loss subsides.
+"""
+global___FecProtectionMode = FecProtectionMode
+
+class _FecProtectionLevel:
+    ValueType = typing.NewType("ValueType", builtins.int)
+    V: typing_extensions.TypeAlias = ValueType
+
+class _FecProtectionLevelEnumTypeWrapper(google.protobuf.internal.enum_type_wrapper._EnumTypeWrapper[_FecProtectionLevel.ValueType], builtins.type):
+    DESCRIPTOR: google.protobuf.descriptor.EnumDescriptor
+    FEC_LEVEL_UNSPECIFIED: _FecProtectionLevel.ValueType  # 0
+    """SDK default, currently FEC_LEVEL_LOW."""
+    FEC_LEVEL_LOW: _FecProtectionLevel.ValueType  # 1
+    """approximately 15% repair packet overhead"""
+    FEC_LEVEL_MEDIUM: _FecProtectionLevel.ValueType  # 2
+    """approximately 25% repair packet overhead"""
+    FEC_LEVEL_HIGH: _FecProtectionLevel.ValueType  # 3
+    """approximately 35% repair packet overhead"""
+
+class FecProtectionLevel(_FecProtectionLevel, metaclass=_FecProtectionLevelEnumTypeWrapper):
+    """Proactive FlexFEC presets. Values match livekit.FECProtectionLevel in the
+    LiveKit protocol.
+    """
+
+FEC_LEVEL_UNSPECIFIED: FecProtectionLevel.ValueType  # 0
+"""SDK default, currently FEC_LEVEL_LOW."""
+FEC_LEVEL_LOW: FecProtectionLevel.ValueType  # 1
+"""approximately 15% repair packet overhead"""
+FEC_LEVEL_MEDIUM: FecProtectionLevel.ValueType  # 2
+"""approximately 25% repair packet overhead"""
+FEC_LEVEL_HIGH: FecProtectionLevel.ValueType  # 3
+"""approximately 35% repair packet overhead"""
+global___FecProtectionLevel = FecProtectionLevel
+
 class _IceTransportType:
     ValueType = typing.NewType("ValueType", builtins.int)
     V: typing_extensions.TypeAlias = ValueType
@@ -404,6 +468,67 @@ class DisconnectCallback(google.protobuf.message.Message):
     def ClearField(self, field_name: typing.Literal["async_id", b"async_id"]) -> None: ...
 
 global___DisconnectCallback = DisconnectCallback
+
+@typing.final
+class PrepareConnectionRequest(google.protobuf.message.Message):
+    """Pick the best region of a LiveKit Cloud project before connecting, so that
+    the next ConnectRequest to the same URL dials that region directly. The
+    region list is refreshed in the background until that connect, until a
+    later PrepareConnectionRequest to the same URL, or until the token expires.
+    Best effort: the callback carries no error.
+    """
+
+    DESCRIPTOR: google.protobuf.descriptor.Descriptor
+
+    URL_FIELD_NUMBER: builtins.int
+    TOKEN_FIELD_NUMBER: builtins.int
+    REQUEST_ASYNC_ID_FIELD_NUMBER: builtins.int
+    url: builtins.str
+    token: builtins.str
+    request_async_id: builtins.int
+    def __init__(
+        self,
+        *,
+        url: builtins.str | None = ...,
+        token: builtins.str | None = ...,
+        request_async_id: builtins.int | None = ...,
+    ) -> None: ...
+    def HasField(self, field_name: typing.Literal["request_async_id", b"request_async_id", "token", b"token", "url", b"url"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing.Literal["request_async_id", b"request_async_id", "token", b"token", "url", b"url"]) -> None: ...
+
+global___PrepareConnectionRequest = PrepareConnectionRequest
+
+@typing.final
+class PrepareConnectionResponse(google.protobuf.message.Message):
+    DESCRIPTOR: google.protobuf.descriptor.Descriptor
+
+    ASYNC_ID_FIELD_NUMBER: builtins.int
+    async_id: builtins.int
+    def __init__(
+        self,
+        *,
+        async_id: builtins.int | None = ...,
+    ) -> None: ...
+    def HasField(self, field_name: typing.Literal["async_id", b"async_id"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing.Literal["async_id", b"async_id"]) -> None: ...
+
+global___PrepareConnectionResponse = PrepareConnectionResponse
+
+@typing.final
+class PrepareConnectionCallback(google.protobuf.message.Message):
+    DESCRIPTOR: google.protobuf.descriptor.Descriptor
+
+    ASYNC_ID_FIELD_NUMBER: builtins.int
+    async_id: builtins.int
+    def __init__(
+        self,
+        *,
+        async_id: builtins.int | None = ...,
+    ) -> None: ...
+    def HasField(self, field_name: typing.Literal["async_id", b"async_id"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing.Literal["async_id", b"async_id"]) -> None: ...
+
+global___PrepareConnectionCallback = PrepareConnectionCallback
 
 @typing.final
 class SimulateScenarioRequest(google.protobuf.message.Message):
@@ -1289,6 +1414,7 @@ class TrackPublishOptions(google.protobuf.message.Message):
     SCALABILITY_MODE_FIELD_NUMBER: builtins.int
     VIDEO_ENCODER_FIELD_NUMBER: builtins.int
     DEGRADATION_PREFERENCE_FIELD_NUMBER: builtins.int
+    FEC_FIELD_NUMBER: builtins.int
     video_codec: video_frame_pb2.VideoCodec.ValueType
     dtx: builtins.bool
     red: builtins.bool
@@ -1315,6 +1441,10 @@ class TrackPublishOptions(google.protobuf.message.Message):
     def audio_encoding(self) -> global___AudioEncoding: ...
     @property
     def frame_metadata_features(self) -> google.protobuf.internal.containers.RepeatedScalarFieldContainer[track_pb2.FrameMetadataFeature.ValueType]: ...
+    @property
+    def fec(self) -> global___FecProtection:
+        """Proactive FlexFEC protection for a video track. Defaults to disabled."""
+
     def __init__(
         self,
         *,
@@ -1331,11 +1461,35 @@ class TrackPublishOptions(google.protobuf.message.Message):
         scalability_mode: builtins.str | None = ...,
         video_encoder: global___VideoEncoderBackend.ValueType | None = ...,
         degradation_preference: global___DegradationPreference.ValueType | None = ...,
+        fec: global___FecProtection | None = ...,
     ) -> None: ...
-    def HasField(self, field_name: typing.Literal["audio_encoding", b"audio_encoding", "degradation_preference", b"degradation_preference", "dtx", b"dtx", "preconnect_buffer", b"preconnect_buffer", "red", b"red", "scalability_mode", b"scalability_mode", "simulcast", b"simulcast", "source", b"source", "stream", b"stream", "video_codec", b"video_codec", "video_encoder", b"video_encoder", "video_encoding", b"video_encoding"]) -> builtins.bool: ...
-    def ClearField(self, field_name: typing.Literal["audio_encoding", b"audio_encoding", "degradation_preference", b"degradation_preference", "dtx", b"dtx", "frame_metadata_features", b"frame_metadata_features", "preconnect_buffer", b"preconnect_buffer", "red", b"red", "scalability_mode", b"scalability_mode", "simulcast", b"simulcast", "source", b"source", "stream", b"stream", "video_codec", b"video_codec", "video_encoder", b"video_encoder", "video_encoding", b"video_encoding"]) -> None: ...
+    def HasField(self, field_name: typing.Literal["audio_encoding", b"audio_encoding", "degradation_preference", b"degradation_preference", "dtx", b"dtx", "fec", b"fec", "preconnect_buffer", b"preconnect_buffer", "red", b"red", "scalability_mode", b"scalability_mode", "simulcast", b"simulcast", "source", b"source", "stream", b"stream", "video_codec", b"video_codec", "video_encoder", b"video_encoder", "video_encoding", b"video_encoding"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing.Literal["audio_encoding", b"audio_encoding", "degradation_preference", b"degradation_preference", "dtx", b"dtx", "fec", b"fec", "frame_metadata_features", b"frame_metadata_features", "preconnect_buffer", b"preconnect_buffer", "red", b"red", "scalability_mode", b"scalability_mode", "simulcast", b"simulcast", "source", b"source", "stream", b"stream", "video_codec", b"video_codec", "video_encoder", b"video_encoder", "video_encoding", b"video_encoding"]) -> None: ...
 
 global___TrackPublishOptions = TrackPublishOptions
+
+@typing.final
+class FecProtection(google.protobuf.message.Message):
+    DESCRIPTOR: google.protobuf.descriptor.Descriptor
+
+    MODE_FIELD_NUMBER: builtins.int
+    LEVEL_FIELD_NUMBER: builtins.int
+    mode: global___FecProtectionMode.ValueType
+    """Unset or unknown modes are treated as FEC_MODE_DISABLED."""
+    level: global___FecProtectionLevel.ValueType
+    """Used by FEC_MODE_FIXED and FEC_MODE_MINIMUM; ignored otherwise.
+    Unset or unknown levels are treated as FEC_LEVEL_UNSPECIFIED.
+    """
+    def __init__(
+        self,
+        *,
+        mode: global___FecProtectionMode.ValueType | None = ...,
+        level: global___FecProtectionLevel.ValueType | None = ...,
+    ) -> None: ...
+    def HasField(self, field_name: typing.Literal["level", b"level", "mode", b"mode"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing.Literal["level", b"level", "mode", b"mode"]) -> None: ...
+
+global___FecProtection = FecProtection
 
 @typing.final
 class IceServer(google.protobuf.message.Message):
@@ -1399,13 +1553,10 @@ class RoomDataStreamOptions(google.protobuf.message.Message):
     receiving side. Unset falls back to the SDK default.
     """
     use_legacy_client_implementation: builtins.bool
-    """Temporary migration aid for SDKs that still implement data streams in
-    their own client-side code on top of the FFI instead of using the FFI
-    data stream API. When true, this client does not advertise data streams
-    v2 support: ClientInfo.client_protocol is capped at 1 (DATA_STREAM_RPC),
-    so remote clients will not use v2-only behavior toward this client.
-    Defaults to false (v2 advertised). Will be removed once all FFI
-    consumers migrate.
+    """Deprecated: no client SDK uses this anymore, and it is ignored. It was a
+    temporary migration aid for SDKs that implemented data streams in their
+    own client-side code on top of the FFI; data streams v2 support is now
+    always advertised. Kept only so the field number is not reused.
     """
     def __init__(
         self,
