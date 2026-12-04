@@ -11,7 +11,7 @@ DialRequest = Union[
 ]
 """@private"""
 
-# Ring window (seconds) assumed when a request doesn't set ringing_timeout;
+# Ring window (seconds) assumed when a request has no positive ringing_timeout;
 # matches the server default. A dialing request must outlast it.
 DEFAULT_RINGING_TIMEOUT = 30.0
 """@private"""
@@ -23,27 +23,32 @@ RINGING_TIMEOUT_MARGIN = 2.0
 """@private"""
 
 
+def _has_ringing_window(request: DialRequest) -> bool:
+    # An unset Duration reads as zero without setting protobuf field presence.
+    return request.ringing_timeout.ToNanoseconds() > 0
+
+
 def pin_ringing_timeout(request: DialRequest) -> None:
-    """Set the ring window explicitly on a dialing request when the caller left it
-    unset, so the derived request timeout doesn't depend on the server's default
+    """Set the ring window explicitly on a dialing request when absent or nonpositive,
+    so the derived request timeout doesn't depend on the server's default
     (which could change out from under us).
 
     @private
     """
-    if not request.HasField("ringing_timeout"):
-        request.ringing_timeout.seconds = int(DEFAULT_RINGING_TIMEOUT)
+    if not _has_ringing_window(request):
+        request.ringing_timeout.FromSeconds(int(DEFAULT_RINGING_TIMEOUT))
 
 
 def dial_timeout(user_timeout: Optional[float], request: DialRequest) -> float:
     """Request timeout (seconds) for a phone-dialing call: the ring window plus a
     margin, so the request doesn't abort before the call can be answered. The
-    ring window is the request's ringing_timeout when set, else
+    ring window is the request's ringing_timeout when positive, else
     DEFAULT_RINGING_TIMEOUT. A longer user_timeout is honored; a shorter one is
     raised to the floor.
 
     @private
     """
-    if request.HasField("ringing_timeout"):
+    if _has_ringing_window(request):
         ring: float = request.ringing_timeout.seconds
     else:
         ring = DEFAULT_RINGING_TIMEOUT
