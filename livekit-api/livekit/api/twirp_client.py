@@ -13,6 +13,7 @@
 # limitations under the License.
 
 import asyncio
+import functools
 import logging
 import uuid
 from typing import Dict, List, Optional, Type, TypeVar
@@ -79,6 +80,13 @@ class ServerError(Exception):
     def metadata(self) -> Dict[str, str]:
         """Server-provided error metadata"""
         return self._metadata
+
+    def __reduce__(self):
+        # The default rebuilds from args alone, which lacks the keyword-only status.
+        return (
+            functools.partial(type(self), status=self._status, metadata=self._metadata),
+            (self._code, self._msg),
+        )
 
     def __str__(self) -> str:
         result = f"ServerError(code={self.code}, message={self.message}, status={self.status}"

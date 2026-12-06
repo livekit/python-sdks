@@ -13,11 +13,13 @@
 # limitations under the License.
 
 import asyncio
+import copy
+import pickle
 from typing import List
 
 import pytest
 
-from livekit.api.twirp_client import TwirpClient
+from livekit.api.twirp_client import ServerError, SipCallError, TwirpClient
 from livekit.protocol.room import ListRoomsRequest, ListRoomsResponse
 
 
@@ -67,3 +69,21 @@ def _requested_url(host: str) -> str:
 )
 def test_request_url_keeps_the_base_path(host: str, expected: str) -> None:
     assert _requested_url(host) == f"{expected}/twirp/livekit.RoomService/ListRooms"
+
+
+@pytest.mark.parametrize(
+    "clone", [lambda e: pickle.loads(pickle.dumps(e)), copy.copy, copy.deepcopy]
+)
+@pytest.mark.parametrize("cls", [ServerError, SipCallError])
+def test_server_error_survives_pickle_and_copy(cls: type, clone) -> None:
+    # Errors cross process boundaries (multiprocessing, process pools, task queues).
+    err = cls("unavailable", "no backend", status=503, metadata={"sip_status_code": "486"})
+    out = clone(err)
+    assert type(out) is cls
+    assert (out.code, out.message, out.status, out.metadata) == (
+        "unavailable",
+        "no backend",
+        503,
+        {"sip_status_code": "486"},
+    )
+    assert str(out) == str(err)
