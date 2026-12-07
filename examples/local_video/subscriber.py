@@ -297,11 +297,6 @@ async def run(args: argparse.Namespace, stop_event: asyncio.Event) -> None:
             )
             return
 
-        fec = _fec_protection(args.fec)
-        if fec is not None:
-            logging.info("requesting FEC protection %s for %s", args.fec, publication.sid)
-            publication.set_fec_protection(fec)
-
         track_queue.put_nowait(
             SubscribedVideoTrack(
                 track=track,
@@ -345,6 +340,15 @@ async def run(args: argparse.Namespace, stop_event: asyncio.Event) -> None:
 
             active_publication_sid = subscribed.publication.sid
             active_track_gone = asyncio.Event()
+
+            # Request repairs only for the track being rendered, not for those
+            # still waiting in the queue.
+            fec = _fec_protection(args.fec)
+            if fec is not None:
+                logging.info(
+                    "requesting FEC protection %s for %s", args.fec, subscribed.publication.sid
+                )
+                subscribed.publication.set_fec_protection(fec)
             logging.info(
                 "subscribed to %s from %s with frame metadata features: %s",
                 subscribed.publication.sid,
