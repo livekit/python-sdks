@@ -20,6 +20,7 @@ import builtins
 import google.protobuf.descriptor
 import google.protobuf.internal.enum_type_wrapper
 import google.protobuf.message
+from . import room_pb2
 import sys
 import typing
 
@@ -143,3 +144,37 @@ class SetRemoteTrackPublicationQualityResponse(google.protobuf.message.Message):
     ) -> None: ...
 
 global___SetRemoteTrackPublicationQualityResponse = SetRemoteTrackPublicationQualityResponse
+
+@typing.final
+class SetRemoteTrackPublicationFecProtectionRequest(google.protobuf.message.Message):
+    """Request FlexFEC repair packets from the SFU for a subscribed video track.
+    The protection is kept across resubscriptions and takes effect without renegotiation.
+    """
+
+    DESCRIPTOR: google.protobuf.descriptor.Descriptor
+
+    TRACK_PUBLICATION_HANDLE_FIELD_NUMBER: builtins.int
+    PROTECTION_FIELD_NUMBER: builtins.int
+    track_publication_handle: builtins.int
+    @property
+    def protection(self) -> room_pb2.FecProtection: ...
+    def __init__(
+        self,
+        *,
+        track_publication_handle: builtins.int | None = ...,
+        protection: room_pb2.FecProtection | None = ...,
+    ) -> None: ...
+    def HasField(self, field_name: typing.Literal["protection", b"protection", "track_publication_handle", b"track_publication_handle"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing.Literal["protection", b"protection", "track_publication_handle", b"track_publication_handle"]) -> None: ...
+
+global___SetRemoteTrackPublicationFecProtectionRequest = SetRemoteTrackPublicationFecProtectionRequest
+
+@typing.final
+class SetRemoteTrackPublicationFecProtectionResponse(google.protobuf.message.Message):
+    DESCRIPTOR: google.protobuf.descriptor.Descriptor
+
+    def __init__(
+        self,
+    ) -> None: ...
+
+global___SetRemoteTrackPublicationFecProtectionResponse = SetRemoteTrackPublicationFecProtectionResponse
