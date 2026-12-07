@@ -2,7 +2,7 @@ name: Bump livekit-ffi
 
 # Check livekit/rust-sdks for a newer livekit-ffi release and, when there is
 # one, open a PR that moves the rust-sdks submodule to that tag, regenerates
-# the protobuf stubs and adds a changeset for livekit-rtc.
+# the protobuf stubs and adds a changeset for the livekit package.
 on:
   workflow_dispatch:
     inputs:
@@ -12,7 +12,7 @@ on:
         required: false
         default: ""
       bump:
-        description: "Changeset bump type for livekit-rtc"
+        description: "Changeset bump type for the livekit package"
         type: choice
         required: true
         default: patch
@@ -163,7 +163,7 @@ jobs:
         run: |
           cat > ".changeset/bump-livekit-ffi-v${TARGET}.md" <<EOF
           ---
-          "livekit-rtc": ${BUMP}
+          "livekit": ${BUMP}
           ---
 
           Bump livekit-ffi to v${TARGET}.
@@ -200,7 +200,7 @@ jobs:
             echo "- Release: ${release_url}"
             echo "- Changes: ${compare_url}"
             echo
-            echo "This PR updates the \`${SUBMODULE_PATH}\` submodule to \`${TAG}\`, regenerates the protobuf stubs in \`livekit-rtc/livekit/rtc/_proto\` and adds a changeset for \`livekit-rtc\`."
+            echo "This PR updates the \`${SUBMODULE_PATH}\` submodule to \`${TAG}\`, regenerates the protobuf stubs in \`livekit-rtc/livekit/rtc/_proto\` and adds a changeset for \`livekit\`."
             if [ -n "$MISSING_PROTOS" ]; then
               echo
               echo "> [!WARNING]"
