@@ -19,11 +19,16 @@ waiting (``asyncio.wait_for``, a cancelled job, ...) the native session still
 completes, and the SDK has to dispose of it instead of leaving it running. Until
 it does, the abandoned session keeps the same identity, which makes the next join
 with that token get disconnected, and it holds the FFI's room-event handshake open.
+
+The FFI also hands the client handles for the room, its participants and their
+publications: those are owned by the client and have to be dropped with the room.
 """
 
 from __future__ import annotations
 
 import asyncio
+import ctypes
+import os
 from types import SimpleNamespace
 from typing import Callable
 
@@ -34,12 +39,25 @@ from livekit.rtc._ffi_client import FfiClient, FfiQueue
 from livekit.rtc._proto import ffi_pb2 as proto_ffi
 
 
+class FakeFfiLib:
+    """Records the handles the SDK asks the native library to drop."""
+
+    def __init__(self) -> None:
+        self.dropped: list[int] = []
+
+    def livekit_ffi_drop_handle(self, handle: ctypes.c_uint64) -> bool:
+        self.dropped.append(handle.value)
+        return True
+
+
 class FakeFfi:
     """FFI stand-in whose connect callback the test releases when it chooses."""
 
     def __init__(self) -> None:
         self.queue = FfiQueue[proto_ffi.FfiEvent]()
+        self.lib = FakeFfiLib()
         self.requests: list[proto_ffi.FfiRequest] = []
+        self.room_events_on_disconnect: list[proto_ffi.FfiEvent] = []
         self._next_async_id = 0
 
     @property
@@ -59,10 +77,12 @@ class FakeFfi:
         elif which == "disconnect":
             self._next_async_id += 1
             response.disconnect.async_id = self._next_async_id
+            # Events the room forwarded before the FFI answered the disconnect.
+            for event in self.room_events_on_disconnect:
+                self.queue.put(event)
             event = proto_ffi.FfiEvent()
             event.disconnect.async_id = response.disconnect.async_id
             self.queue.put(event)
-            # The room event stream ends once the room is gone.
             eos = proto_ffi.FfiEvent()
             eos.room_event.room_handle = req.disconnect.room_handle
             eos.room_event.eos.SetInParent()
@@ -79,19 +99,45 @@ class FakeFfi:
         if error:
             event.connect.error = error
         else:
-            event.connect.result.room.handle.id = handle
-            event.connect.result.room.info.sid = sid
+            result = event.connect.result
+            result.room.handle.id = handle
+            result.room.info.sid = sid
+            result.local_participant.handle.id = handle + 1
+            participant = result.participants.add()
+            participant.participant.handle.id = handle + 2
+            publication = participant.publications.add()
+            publication.handle.id = handle + 3
         self.queue.put(event)
 
 
 @pytest.fixture
 def fake_ffi(monkeypatch: pytest.MonkeyPatch) -> FakeFfi:
     fake = FakeFfi()
-    # A different PID keeps FfiHandle.dispose() from calling into a native library.
+    # The handle wrapper drops natively only for the process that owns the runtime,
+    # so it has to see this PID to hand the drops to the fake library.
     monkeypatch.setattr(
-        FfiClient, "_instance", SimpleNamespace(queue=fake.queue, request=fake.request, _pid=-1)
+        FfiClient,
+        "_instance",
+        SimpleNamespace(
+            queue=fake.queue, request=fake.request, _pid=os.getpid(), _ffi_lib=fake.lib
+        ),
     )
     return fake
+
+
+def track_published_event(handle: int, room_handle: int) -> proto_ffi.FfiEvent:
+    event = proto_ffi.FfiEvent()
+    event.room_event.room_handle = room_handle
+    event.room_event.track_published.participant_identity = "remote"
+    event.room_event.track_published.publication.handle.id = handle
+    return event
+
+
+def participant_connected_event(handle: int, room_handle: int) -> proto_ffi.FfiEvent:
+    event = proto_ffi.FfiEvent()
+    event.room_event.room_handle = room_handle
+    event.room_event.participant_connected.info.handle.id = handle
+    return event
 
 
 async def wait_until(predicate: Callable[[], bool], timeout: float = 1.0) -> None:
@@ -109,7 +155,7 @@ async def start_connect(room: rtc.Room, fake_ffi: FakeFfi) -> asyncio.Task[None]
     return task
 
 
-async def test_cancelled_connect_disconnects_the_room_that_lands_later(fake_ffi: FakeFfi) -> None:
+async def test_cancelled_connect_disconnects_and_releases_the_room(fake_ffi: FakeFfi) -> None:
     room = rtc.Room()
     task = await start_connect(room, fake_ffi)
 
@@ -119,7 +165,13 @@ async def test_cancelled_connect_disconnects_the_room_that_lands_later(fake_ffi:
     assert not room.isconnected()
     assert fake_ffi.methods == ["connect"]
 
-    # The native attempt completes after the caller has given up.
+    # The native attempt completes after the caller has given up, and the room
+    # forwards one event before the disconnect is answered. A second room's event
+    # must not be touched.
+    fake_ffi.room_events_on_disconnect = [
+        track_published_event(handle=11, room_handle=7),
+        participant_connected_event(handle=12, room_handle=99),
+    ]
     fake_ffi.deliver_connect()
     await wait_until(lambda: "disconnect" in fake_ffi.methods)
 
@@ -127,7 +179,12 @@ async def test_cancelled_connect_disconnects_the_room_that_lands_later(fake_ffi:
     assert fake_ffi.methods == ["connect", "ready_for_room_event", "disconnect"]
     assert fake_ffi.requests[1].ready_for_room_event.room_handle == 7
     assert fake_ffi.requests[2].disconnect.room_handle == 7
+
+    # The room handle, the handles from the connect result (local participant,
+    # remote participant, its publication) and the handle carried by the event are
+    # all owned by the client and must be dropped. The other room's handle is not.
     await wait_until(lambda: not fake_ffi.queue._subscribers)
+    assert sorted(fake_ffi.lib.dropped) == [7, 8, 9, 10, 11]
 
 
 async def test_cancelled_connect_that_fails_natively_only_unsubscribes(fake_ffi: FakeFfi) -> None:
@@ -141,8 +198,9 @@ async def test_cancelled_connect_that_fails_natively_only_unsubscribes(fake_ffi:
     fake_ffi.deliver_connect(error="connection failed")
     await wait_until(lambda: not fake_ffi.queue._subscribers)
 
-    # Nothing was connected, so there is no room to disconnect.
+    # Nothing was connected, so there is no room to disconnect and nothing to drop.
     assert fake_ffi.methods == ["connect"]
+    assert fake_ffi.lib.dropped == []
 
 
 async def test_failed_connect_still_raises_and_unsubscribes(fake_ffi: FakeFfi) -> None:
@@ -155,6 +213,7 @@ async def test_failed_connect_still_raises_and_unsubscribes(fake_ffi: FakeFfi) -
 
     assert fake_ffi.methods == ["connect"]
     assert not fake_ffi.queue._subscribers
+    assert fake_ffi.lib.dropped == []
 
 
 async def test_connect_after_a_cancelled_connect_keeps_using_the_new_subscription(
@@ -173,7 +232,7 @@ async def test_connect_after_a_cancelled_connect_keeps_using_the_new_subscriptio
     fake_ffi.deliver_connect()
     await wait_until(lambda: "disconnect" in fake_ffi.methods)
 
-    fake_ffi.deliver_connect(handle=8, sid="RM_second", async_id=2)
+    fake_ffi.deliver_connect(async_id=2, handle=20, sid="RM_second")
     await asyncio.wait_for(second, 1)
     assert room.isconnected()
     assert await room.sid == "RM_second"
