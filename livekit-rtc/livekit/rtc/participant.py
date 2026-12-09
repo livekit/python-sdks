@@ -103,6 +103,11 @@ class PublishDataTrackError(Exception):
         self.message = message
 
 
+class ParticipantError(Exception):
+    def __init__(self, message: str) -> None:
+        self.message = message
+
+
 class ConnectionQuality(enum.IntEnum):
     """Connection quality reported for a participant."""
 
@@ -764,6 +769,9 @@ class LocalParticipant(Participant):
 
         Args:
             metadata (str): The new metadata.
+
+        Raises:
+            ParticipantError: If the update fails, e.g. without `canUpdateOwnMetadata`.
         """
         req = proto_ffi.FfiRequest()
         req.set_local_metadata.local_participant_handle = self._ffi_handle.handle
@@ -772,9 +780,11 @@ class LocalParticipant(Participant):
         queue = FfiClient.instance.queue.subscribe()
         try:
             resp = FfiClient.instance.request(req)
-            await queue.wait_for(
+            cb: proto_ffi.FfiEvent = await queue.wait_for(
                 lambda e: e.set_local_metadata.async_id == resp.set_local_metadata.async_id
             )
+            if cb.set_local_metadata.error:
+                raise ParticipantError(cb.set_local_metadata.error)
         finally:
             FfiClient.instance.queue.unsubscribe(queue)
 
@@ -786,6 +796,9 @@ class LocalParticipant(Participant):
 
         Args:
             name (str): The new name.
+
+        Raises:
+            ParticipantError: If the update fails, e.g. without `canUpdateOwnMetadata`.
         """
         req = proto_ffi.FfiRequest()
         req.set_local_name.local_participant_handle = self._ffi_handle.handle
@@ -794,9 +807,11 @@ class LocalParticipant(Participant):
         queue = FfiClient.instance.queue.subscribe()
         try:
             resp = FfiClient.instance.request(req)
-            await queue.wait_for(
+            cb: proto_ffi.FfiEvent = await queue.wait_for(
                 lambda e: e.set_local_name.async_id == resp.set_local_name.async_id
             )
+            if cb.set_local_name.error:
+                raise ParticipantError(cb.set_local_name.error)
         finally:
             FfiClient.instance.queue.unsubscribe(queue)
 
@@ -808,6 +823,9 @@ class LocalParticipant(Participant):
 
         Args:
             attributes (dict[str, str]): A dictionary of attributes to set.
+
+        Raises:
+            ParticipantError: If the update fails, e.g. without `canUpdateOwnMetadata`.
         """
         req = proto_ffi.FfiRequest()
         req.set_local_attributes.local_participant_handle = self._ffi_handle.handle
@@ -824,9 +842,11 @@ class LocalParticipant(Participant):
         queue = FfiClient.instance.queue.subscribe()
         try:
             resp = FfiClient.instance.request(req)
-            await queue.wait_for(
+            cb: proto_ffi.FfiEvent = await queue.wait_for(
                 lambda e: e.set_local_attributes.async_id == resp.set_local_attributes.async_id
             )
+            if cb.set_local_attributes.error:
+                raise ParticipantError(cb.set_local_attributes.error)
         finally:
             FfiClient.instance.queue.unsubscribe(queue)
 
