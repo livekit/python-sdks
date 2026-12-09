@@ -1,9 +1,14 @@
 import asyncio
 import functools
 import inspect
-from typing import Any, Callable, Dict, Optional, Generic, TypeVar
+from typing import Any, Callable, Dict, Generic, NamedTuple, Optional, TypeVar
 
 from .log import logger
+
+
+class _OnceCallbackTarget(NamedTuple):
+    callback: Callable
+
 
 # `asyncio.iscoroutinefunction` also treats a callable tagged with this private
 # sentinel as a coroutine function (cpython/Lib/asyncio/coroutines.py:30-32);
@@ -81,11 +86,24 @@ class EventEmitter(Generic[T_contra]):
             for callback in callables:
                 try:
                     sig = inspect.signature(callback)
+                    # once() registers a variadic wrapper. Use the wrapped
+                    # callback's signature for both trimming and binding.
+                    once_target = (
+                        getattr(callback, "_once_callback", None)
+                        if inspect.isfunction(callback)
+                        else None
+                    )
+                    if isinstance(once_target, _OnceCallbackTarget):
+                        try:
+                            sig = inspect.signature(once_target.callback)
+                        except (TypeError, ValueError):
+                            pass  # Use the wrapper signature if the target has none.
+
                     params = sig.parameters.values()
 
                     has_varargs = any(p.kind == p.VAR_POSITIONAL for p in params)
                     if has_varargs:
-                        callback(*args)
+                        callback_args = args
                     else:
                         positional_params = [
                             p
@@ -96,7 +114,12 @@ class EventEmitter(Generic[T_contra]):
                         num_args = min(len(args), num_params)
                         callback_args = args[:num_args]
 
+                    # Argument mismatches raise. Exceptions in the handler are logged.
+                    sig.bind(*callback_args)
+                    try:
                         callback(*callback_args)
+                    except Exception:
+                        logger.exception(f"failed to emit event {event}")
                 except TypeError:
                     raise
                 except Exception:
@@ -150,6 +173,7 @@ class EventEmitter(Generic[T_contra]):
                 self.off(event, once_callback)
                 callback(*args, **kwargs)
 
+            setattr(once_callback, "_once_callback", _OnceCallbackTarget(callback))  # noqa: B010
             return self.on(event, once_callback)
         else:
 
