@@ -31,6 +31,32 @@ class SubscribedVideoTrack:
     participant: rtc.RemoteParticipant
 
 
+_FEC_MODES = {
+    "adaptive": rtc.FecProtectionMode.FEC_MODE_ADAPTIVE,
+    "fixed": rtc.FecProtectionMode.FEC_MODE_FIXED,
+    "minimum": rtc.FecProtectionMode.FEC_MODE_MINIMUM,
+}
+_FEC_LEVELS = {
+    "low": rtc.FecProtectionLevel.FEC_LEVEL_LOW,
+    "medium": rtc.FecProtectionLevel.FEC_LEVEL_MEDIUM,
+    "high": rtc.FecProtectionLevel.FEC_LEVEL_HIGH,
+}
+FEC_CHOICES = ["none", "adaptive"] + [
+    f"{mode}-{level}" for mode in ("fixed", "minimum") for level in _FEC_LEVELS
+]
+
+
+def _fec_protection(choice: str) -> rtc.FecProtection | None:
+    """Map a --fec choice such as 'fixed-high' to an rtc.FecProtection."""
+    if choice == "none":
+        return None
+    mode, _, level = choice.partition("-")
+    protection = rtc.FecProtection(mode=_FEC_MODES[mode])
+    if level:
+        protection.level = _FEC_LEVELS[level]
+    return protection
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Subscribe to a LiveKit video track and optionally display frame metadata.",
@@ -54,6 +80,12 @@ def parse_args() -> argparse.Namespace:
         "--display-timestamp",
         action="store_true",
         help="Overlay frame ID, publisher timestamp, receive timestamp, and latency",
+    )
+    parser.add_argument(
+        "--fec",
+        choices=FEC_CHOICES,
+        default="none",
+        help="FlexFEC protection to request from the server for the subscribed track",
     )
     return parser.parse_args()
 
@@ -308,6 +340,15 @@ async def run(args: argparse.Namespace, stop_event: asyncio.Event) -> None:
 
             active_publication_sid = subscribed.publication.sid
             active_track_gone = asyncio.Event()
+
+            # Request repairs only for the track being rendered, not for those
+            # still waiting in the queue.
+            fec = _fec_protection(args.fec)
+            if fec is not None:
+                logging.info(
+                    "requesting FEC protection %s for %s", args.fec, subscribed.publication.sid
+                )
+                subscribed.publication.set_fec_protection(fec)
             logging.info(
                 "subscribed to %s from %s with frame metadata features: %s",
                 subscribed.publication.sid,
