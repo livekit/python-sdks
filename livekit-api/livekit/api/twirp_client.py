@@ -16,7 +16,7 @@ import asyncio
 import functools
 import logging
 import uuid
-from typing import Dict, List, Optional, Type, TypeVar
+from typing import Any, Dict, List, Optional, Tuple, Type, TypeVar
 
 import aiohttp
 from google.protobuf.message import Message
@@ -81,7 +81,7 @@ class ServerError(Exception):
         """Server-provided error metadata"""
         return self._metadata
 
-    def __reduce__(self):
+    def __reduce__(self) -> Tuple[Any, Tuple[str, str]]:
         # The default rebuilds from args alone, which lacks the keyword-only status.
         return (
             functools.partial(type(self), status=self._status, metadata=self._metadata),
