@@ -899,6 +899,7 @@ class SipService(Service):
         Raises:
             SensitiveInputServerError: The server refused the request for a reason in
                 :attr:`SensitiveInputServerError.reason`, such as an unanswered call.
+            ServerError: Any other server error.
         """
         try:
             return await self._client.request(
@@ -916,12 +917,22 @@ class SipService(Service):
     ) -> StopSensitiveInputResponse:
         """Stop a sensitive input on a SIP call. Stopping one that is already stopped
         succeeds.
-        
+
         LiveKit Cloud only.
 
+        Args:
+            stop: The ``sensitive_input_id`` returned by :meth:`start_sip_sensitive_input`,
+                and the call, by ``sip_call_id`` (``SIPParticipantInfo.sip_call_id`` or
+                the ``sip.callID`` participant attribute).
+
+        Returns:
+            An empty response.
+
         Raises:
-            SensitiveInputServerError: The server refused the request, for example because
-                the call has no sensitive input with this id.
+            SensitiveInputServerError: The server refused the request for a reason in
+                :attr:`SensitiveInputServerError.reason`, for example because the call
+                has no sensitive input with this id.
+            ServerError: Any other server error.
         """
         try:
             return await self._client.request(
@@ -937,11 +948,22 @@ class SipService(Service):
     async def list_sip_sensitive_inputs(
         self, list: ListSIPSensitiveInputsRequest
     ) -> ListSensitiveInputsResponse:
-        """List the sensitive inputs active on a SIP call. LiveKit Cloud only.
+        """List the sensitive inputs active on a SIP call.
+
+        LiveKit Cloud only.
+
+        Args:
+            list: The call, by ``sip_call_id`` (``SIPParticipantInfo.sip_call_id`` or
+                the ``sip.callID`` participant attribute).
+
+        Returns:
+            The active sensitive inputs in ``sensitive_inputs``.
 
         Raises:
-            SensitiveInputServerError: The server refused the request, for example because
-                the call is not found.
+            SensitiveInputServerError: The server refused the request for a reason in
+                :attr:`SensitiveInputServerError.reason`, for example because the call
+                is not found.
+            ServerError: Any other server error.
         """
         try:
             return await self._client.request(
