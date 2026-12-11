@@ -830,7 +830,7 @@ class SipService(Service):
                 SVC,
                 "CreateSIPParticipant",
                 create,
-                await self._auth_header(VideoGrants(), sip=SIPGrants(call=True)),
+                await self._call_headers(),
                 SIPParticipantInfo,
                 timeout=client_timeout,
             )
@@ -915,7 +915,9 @@ class SipService(Service):
         self, stop: StopSIPSensitiveInputRequest
     ) -> StopSensitiveInputResponse:
         """Stop a sensitive input on a SIP call. Stopping one that is already stopped
-        succeeds. LiveKit Cloud only.
+        succeeds.
+        
+        LiveKit Cloud only.
 
         Raises:
             SensitiveInputServerError: The server refused the request, for example because

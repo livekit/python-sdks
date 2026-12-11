@@ -179,12 +179,26 @@ class ConnectorService(Service):
     async def start_connector_sensitive_input(
         self, request: StartConnectorSensitiveInputRequest
     ) -> SensitiveInputInfo:
-        """Start sensitive input on a WhatsApp or Twilio call. LiveKit Cloud only, and
-        not supported yet: the server answers unimplemented.
+        """Start sensitive input on a WhatsApp or Twilio call. Until every sensitive
+        input on the call is stopped, the caller's voice is silenced and their keypad
+        digits reach only participants granted
+        ``can_receive_sensitive_data=["call_input"]``.
+
+        LiveKit Cloud only.
+
+        Args:
+            request: The call, by exactly one of ``whatsapp_call_id``
+                (``DialWhatsAppCallResponse.whatsapp_call_id``, or the ID passed to
+                ``AcceptWhatsAppCall``) or ``twilio_call_id``
+                (``ConnectTwilioCallResponse.call_id``, not Twilio's CallSid).
+
+        Returns:
+            The new sensitive input, with the ``sensitive_input_id`` to stop it with.
 
         Raises:
             SensitiveInputServerError: The server refused the request for a reason in
-                :attr:`SensitiveInputServerError.reason`.
+                :attr:`SensitiveInputServerError.reason`, such as an unanswered call.
+            ServerError: Any other server error.
         """
         try:
             return await self._client.request(
@@ -200,8 +214,27 @@ class ConnectorService(Service):
     async def stop_connector_sensitive_input(
         self, request: StopConnectorSensitiveInputRequest
     ) -> StopSensitiveInputResponse:
-        """Stop a sensitive input on a WhatsApp or Twilio call. LiveKit Cloud only, and
-        not supported yet: the server answers unimplemented."""
+        """Stop a sensitive input on a WhatsApp or Twilio call. Stopping one that is
+        already stopped succeeds.
+        
+        LiveKit Cloud only.
+
+        Args:
+            request: The ``sensitive_input_id`` returned by
+                :meth:`start_connector_sensitive_input`, and the call by exactly one of
+                ``whatsapp_call_id`` (``DialWhatsAppCallResponse.whatsapp_call_id``, or
+                the ID passed to ``AcceptWhatsAppCall``) or ``twilio_call_id``
+                (``ConnectTwilioCallResponse.call_id``, not Twilio's CallSid).
+
+        Returns:
+            An empty response.
+
+        Raises:
+            SensitiveInputServerError: The server refused the request for a reason in
+                :attr:`SensitiveInputServerError.reason`, for example because
+                the call has no sensitive input with this id.
+            ServerError: Any other server error.
+        """
         try:
             return await self._client.request(
                 SVC,
@@ -216,8 +249,25 @@ class ConnectorService(Service):
     async def list_connector_sensitive_inputs(
         self, request: ListConnectorSensitiveInputsRequest
     ) -> ListSensitiveInputsResponse:
-        """List the sensitive inputs active on a WhatsApp or Twilio call. LiveKit Cloud
-        only, and not supported yet: the server answers unimplemented."""
+        """List the sensitive inputs active on a WhatsApp or Twilio call.
+
+        LiveKit Cloud only.
+
+        Args:
+            request: The call, by exactly one of ``whatsapp_call_id``
+                (``DialWhatsAppCallResponse.whatsapp_call_id``, or the ID passed to
+                ``AcceptWhatsAppCall``) or ``twilio_call_id``
+                (``ConnectTwilioCallResponse.call_id``, not Twilio's CallSid).
+
+        Returns:
+            The active sensitive inputs in ``sensitive_inputs``.
+
+        Raises:
+            SensitiveInputServerError: The server refused the request for a reason in
+                :attr:`SensitiveInputServerError.reason`, for example because
+                the call is not found.
+            ServerError: Any other server error.
+        """
         try:
             return await self._client.request(
                 SVC,

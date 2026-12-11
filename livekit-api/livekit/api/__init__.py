@@ -35,7 +35,11 @@ from livekit.protocol.webhook import *
 from livekit.protocol.sip import *
 from livekit.protocol.connector_whatsapp import *
 from livekit.protocol.connector_twilio import *
-from livekit.protocol.connector import *
+from livekit.protocol.connector import (
+    ListConnectorSensitiveInputsRequest,
+    StartConnectorSensitiveInputRequest,
+    StopConnectorSensitiveInputRequest,
+)
 
 from .twirp_client import (
     ServerError,
