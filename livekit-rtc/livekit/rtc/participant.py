@@ -22,10 +22,10 @@ import enum
 import os
 import mimetypes
 import weakref
-from typing import List, Union, Callable, Dict, Awaitable, Optional, Mapping, cast, TypeVar
+from typing import List, Union, Callable, Dict, Awaitable, Optional, Mapping, TypeVar
 from abc import abstractmethod, ABC
 
-from ._ffi_client import FfiClient, FfiHandle
+from ._ffi_client import FfiClient, FfiHandle, request_callback
 from ._proto import ffi_pb2 as proto_ffi
 from ._proto import participant_pb2 as proto_participant
 from ._proto.room_pb2 import (
@@ -345,14 +345,7 @@ class LocalParticipant(Participant):
         if destination_identities:
             req.publish_data.destination_identities.extend(destination_identities)
 
-        queue = FfiClient.instance.queue.subscribe()
-        try:
-            resp = FfiClient.instance.request(req)
-            cb: proto_ffi.FfiEvent = await queue.wait_for(
-                lambda e: e.publish_data.async_id == resp.publish_data.async_id
-            )
-        finally:
-            FfiClient.instance.queue.unsubscribe(queue)
+        cb: proto_ffi.FfiEvent = await request_callback(req, "publish_data")
 
         if cb.publish_data.error:
             raise PublishDataError(cb.publish_data.error)
@@ -373,14 +366,7 @@ class LocalParticipant(Participant):
         req.publish_sip_dtmf.code = code
         req.publish_sip_dtmf.digit = digit
 
-        queue = FfiClient.instance.queue.subscribe()
-        try:
-            resp = FfiClient.instance.request(req)
-            cb: proto_ffi.FfiEvent = await queue.wait_for(
-                lambda e: e.publish_sip_dtmf.async_id == resp.publish_sip_dtmf.async_id
-            )
-        finally:
-            FfiClient.instance.queue.unsubscribe(queue)
+        cb: proto_ffi.FfiEvent = await request_callback(req, "publish_sip_dtmf")
 
         if cb.publish_sip_dtmf.error:
             raise PublishDTMFError(cb.publish_sip_dtmf.error)
@@ -413,14 +399,7 @@ class LocalParticipant(Participant):
         req.publish_transcription.segments.extend(proto_segments)
         req.publish_transcription.track_id = transcription.track_sid
         # fmt: on
-        queue = FfiClient.instance.queue.subscribe()
-        try:
-            resp = FfiClient.instance.request(req)
-            cb: proto_ffi.FfiEvent = await queue.wait_for(
-                lambda e: e.publish_transcription.async_id == resp.publish_transcription.async_id
-            )
-        finally:
-            FfiClient.instance.queue.unsubscribe(queue)
+        cb: proto_ffi.FfiEvent = await request_callback(req, "publish_transcription")
 
         if cb.publish_transcription.error:
             raise PublishTranscriptionError(cb.publish_transcription.error)
@@ -477,17 +456,12 @@ class LocalParticipant(Participant):
         if call.max_round_trip_latency is not None:
             req.perform_rpc.max_round_trip_latency_ms = int(call.max_round_trip_latency * 1000)
 
-        queue = FfiClient.instance.queue.subscribe()
-        try:
-            resp = FfiClient.instance.request(req)
-            cb = await queue.wait_for(lambda e: e.perform_rpc.async_id == resp.perform_rpc.async_id)
-        finally:
-            FfiClient.instance.queue.unsubscribe(queue)
+        cb = await request_callback(req, "perform_rpc")
 
         if cb.perform_rpc.HasField("error"):
             raise RpcError._from_proto(cb.perform_rpc.error)
 
-        return cast(str, cb.perform_rpc.payload)
+        return cb.perform_rpc.payload
 
     def add_rpc_interceptor(self, interceptor: RpcInterceptor) -> None:
         """
@@ -769,14 +743,7 @@ class LocalParticipant(Participant):
         req.set_local_metadata.local_participant_handle = self._ffi_handle.handle
         req.set_local_metadata.metadata = metadata
 
-        queue = FfiClient.instance.queue.subscribe()
-        try:
-            resp = FfiClient.instance.request(req)
-            await queue.wait_for(
-                lambda e: e.set_local_metadata.async_id == resp.set_local_metadata.async_id
-            )
-        finally:
-            FfiClient.instance.queue.unsubscribe(queue)
+        await request_callback(req, "set_local_metadata")
 
     async def set_name(self, name: str) -> None:
         """
@@ -791,14 +758,7 @@ class LocalParticipant(Participant):
         req.set_local_name.local_participant_handle = self._ffi_handle.handle
         req.set_local_name.name = name
 
-        queue = FfiClient.instance.queue.subscribe()
-        try:
-            resp = FfiClient.instance.request(req)
-            await queue.wait_for(
-                lambda e: e.set_local_name.async_id == resp.set_local_name.async_id
-            )
-        finally:
-            FfiClient.instance.queue.unsubscribe(queue)
+        await request_callback(req, "set_local_name")
 
     async def set_attributes(self, attributes: dict[str, str]) -> None:
         """
@@ -821,14 +781,7 @@ class LocalParticipant(Participant):
             entry.key = key
             entry.value = value
 
-        queue = FfiClient.instance.queue.subscribe()
-        try:
-            resp = FfiClient.instance.request(req)
-            await queue.wait_for(
-                lambda e: e.set_local_attributes.async_id == resp.set_local_attributes.async_id
-            )
-        finally:
-            FfiClient.instance.queue.unsubscribe(queue)
+        await request_callback(req, "set_local_attributes")
 
     async def stream_text(
         self,
@@ -884,14 +837,7 @@ class LocalParticipant(Participant):
         options.compress = compress
         options.sender_identity = self.identity
 
-        queue = FfiClient.instance.queue.subscribe()
-        try:
-            resp = FfiClient.instance.request(req)
-            cb: proto_ffi.FfiEvent = await queue.wait_for(
-                lambda e: e.send_text.async_id == resp.send_text.async_id
-            )
-        finally:
-            FfiClient.instance.queue.unsubscribe(queue)
+        cb: proto_ffi.FfiEvent = await request_callback(req, "send_text")
 
         if cb.send_text.HasField("error"):
             raise StreamError(cb.send_text.error.description)
@@ -959,14 +905,7 @@ class LocalParticipant(Participant):
         options.compress = compress
         options.sender_identity = self.identity
 
-        queue = FfiClient.instance.queue.subscribe()
-        try:
-            resp = FfiClient.instance.request(req)
-            cb: proto_ffi.FfiEvent = await queue.wait_for(
-                lambda e: e.send_file.async_id == resp.send_file.async_id
-            )
-        finally:
-            FfiClient.instance.queue.unsubscribe(queue)
+        cb: proto_ffi.FfiEvent = await request_callback(req, "send_file")
 
         if cb.send_file.HasField("error"):
             raise StreamError(cb.send_file.error.description)
@@ -1009,14 +948,7 @@ class LocalParticipant(Participant):
         options.compress = compress
         options.sender_identity = self.identity
 
-        queue = FfiClient.instance.queue.subscribe()
-        try:
-            resp = FfiClient.instance.request(req)
-            cb: proto_ffi.FfiEvent = await queue.wait_for(
-                lambda e: e.send_bytes.async_id == resp.send_bytes.async_id
-            )
-        finally:
-            FfiClient.instance.queue.unsubscribe(queue)
+        cb: proto_ffi.FfiEvent = await request_callback(req, "send_bytes")
 
         if cb.send_bytes.HasField("error"):
             raise StreamError(cb.send_bytes.error.description)
@@ -1047,14 +979,7 @@ class LocalParticipant(Participant):
         req.publish_data_track.local_participant_handle = self._ffi_handle.handle
         req.publish_data_track.options.CopyFrom(proto_opts)
 
-        queue = FfiClient.instance.queue.subscribe()
-        try:
-            resp = FfiClient.instance.request(req)
-            cb: proto_ffi.FfiEvent = await queue.wait_for(
-                lambda e: e.publish_data_track.async_id == resp.publish_data_track.async_id
-            )
-        finally:
-            FfiClient.instance.queue.unsubscribe(queue)
+        cb: proto_ffi.FfiEvent = await request_callback(req, "publish_data_track")
 
         if cb.publish_data_track.HasField("error"):
             raise PublishDataTrackError(cb.publish_data_track.error.message)

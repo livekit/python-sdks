@@ -22,7 +22,7 @@ from typing import Callable, Dict, Literal, Optional, cast, Mapping
 import warnings
 
 from .event_emitter import EventEmitter
-from ._ffi_client import FfiClient, FfiHandle
+from ._ffi_client import FfiClient, FfiHandle, request_callback
 from ._proto import ffi_pb2 as proto_ffi
 from ._proto import participant_pb2 as proto_participant
 from ._proto import room_pb2 as proto_room
@@ -579,14 +579,7 @@ class Room(EventEmitter[EventTypes]):
         )
 
         try:
-            queue = FfiClient.instance.queue.subscribe()
-            try:
-                resp = FfiClient.instance.request(req)
-                cb: proto_ffi.FfiEvent = await queue.wait_for(
-                    lambda e: e.connect.async_id == resp.connect.async_id
-                )
-            finally:
-                FfiClient.instance.queue.unsubscribe(queue)
+            cb: proto_ffi.FfiEvent = await request_callback(req, "connect")
 
             if cb.connect.error:
                 FfiClient.instance.queue.unsubscribe(self._ffi_queue)
@@ -646,14 +639,7 @@ class Room(EventEmitter[EventTypes]):
         req = proto_ffi.FfiRequest()
         req.get_session_stats.room_handle = self._ffi_handle.handle  # type: ignore
 
-        queue = FfiClient.instance.queue.subscribe()
-        try:
-            resp = FfiClient.instance.request(req)
-            cb: proto_ffi.FfiEvent = await queue.wait_for(
-                lambda e: e.get_session_stats.async_id == resp.get_session_stats.async_id
-            )
-        finally:
-            FfiClient.instance.queue.unsubscribe(queue)
+        cb: proto_ffi.FfiEvent = await request_callback(req, "get_session_stats")
 
         if cb.get_session_stats.error:
             raise RuntimeError(cb.get_session_stats.error)
@@ -702,14 +688,7 @@ class Room(EventEmitter[EventTypes]):
         req = proto_ffi.FfiRequest()
         req.simulate_scenario.room_handle = self._ffi_handle.handle
         req.simulate_scenario.scenario = scenario
-        queue = FfiClient.instance.queue.subscribe()
-        try:
-            resp = FfiClient.instance.request(req)
-            cb = await queue.wait_for(
-                lambda e: e.simulate_scenario.async_id == resp.simulate_scenario.async_id
-            )
-        finally:
-            FfiClient.instance.queue.unsubscribe(queue)
+        cb = await request_callback(req, "simulate_scenario")
 
         if cb.simulate_scenario.HasField("error") and cb.simulate_scenario.error:
             raise RuntimeError(f"simulate_scenario failed: {cb.simulate_scenario.error}")
@@ -728,12 +707,7 @@ class Room(EventEmitter[EventTypes]):
         req = proto_ffi.FfiRequest()
         req.disconnect.room_handle = self._ffi_handle.handle  # type: ignore
         req.disconnect.reason = reason
-        queue = FfiClient.instance.queue.subscribe()
-        try:
-            resp = FfiClient.instance.request(req)
-            await queue.wait_for(lambda e: e.disconnect.async_id == resp.disconnect.async_id)
-        finally:
-            FfiClient.instance.queue.unsubscribe(queue)
+        await request_callback(req, "disconnect")
 
         await self._task
         FfiClient.instance.queue.unsubscribe(self._ffi_queue)
