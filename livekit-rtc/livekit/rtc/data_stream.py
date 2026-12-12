@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from typing import AsyncIterator, Optional, Dict, List
 from ._proto import data_stream_pb2 as proto_data_stream
 from ._proto import ffi_pb2 as proto_ffi
-from ._ffi_client import FfiClient, FfiHandle
+from ._ffi_client import FfiClient, FfiHandle, request_callback
 from typing import TYPE_CHECKING
 
 
@@ -439,15 +439,7 @@ class BaseStreamWriter:
     async def _wait_for_callback(
         self, req: proto_ffi.FfiRequest, callback_field: str, response_field: str
     ) -> proto_ffi.FfiEvent:
-        queue = FfiClient.instance.queue.subscribe()
-        try:
-            resp = FfiClient.instance.request(req)
-            async_id = getattr(resp, response_field).async_id
-            cb: proto_ffi.FfiEvent = await queue.wait_for(
-                lambda e: getattr(e, callback_field).async_id == async_id
-            )
-        finally:
-            FfiClient.instance.queue.unsubscribe(queue)
+        cb = await request_callback(req, callback_field, response_field)
 
         if getattr(cb, callback_field).HasField("error"):
             raise StreamError(getattr(cb, callback_field).error.description)
