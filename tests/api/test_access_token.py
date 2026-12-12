@@ -83,6 +83,22 @@ def test_mint_token_with_can_subscribe_metrics() -> None:
     assert TokenVerifier(TEST_API_KEY, TEST_API_SECRET).verify(token).video == grants
 
 
+def test_mint_token_with_can_receive_sensitive_data() -> None:
+    grants = VideoGrants(
+        room_join=True, room="test_room", can_receive_sensitive_data=["call_input"]
+    )
+    token = (
+        AccessToken(TEST_API_KEY, TEST_API_SECRET)
+        .with_identity("test_identity")
+        .with_grants(grants)
+        .to_jwt()
+    )
+
+    payload = jwt.decode(token, options={"verify_signature": False})
+    assert payload["video"]["canReceiveSensitiveData"] == ["call_input"]
+    assert TokenVerifier(TEST_API_KEY, TEST_API_SECRET).verify(token).video == grants
+
+
 def test_agent_grants() -> None:
     agent = AgentGrants(dispatch_admin=True)
     endpoint = AgentEndpointGrants(call=True, agent_name="my-agent")

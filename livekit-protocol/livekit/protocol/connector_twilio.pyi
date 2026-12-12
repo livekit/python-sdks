@@ -42,7 +42,9 @@ class ConnectTwilioCallRequest(_message.Message):
     def __init__(self, twilio_call_direction: _Optional[_Union[ConnectTwilioCallRequest.TwilioCallDirection, str]] = ..., room_name: _Optional[str] = ..., agents: _Optional[_Iterable[_Union[_agent_dispatch.RoomAgentDispatch, _Mapping]]] = ..., participant_identity: _Optional[str] = ..., participant_name: _Optional[str] = ..., participant_metadata: _Optional[str] = ..., participant_attributes: _Optional[_Mapping[str, str]] = ..., destination_country: _Optional[str] = ...) -> None: ...
 
 class ConnectTwilioCallResponse(_message.Message):
-    __slots__ = ("connect_url",)
+    __slots__ = ("connect_url", "call_id")
     CONNECT_URL_FIELD_NUMBER: _ClassVar[int]
+    CALL_ID_FIELD_NUMBER: _ClassVar[int]
     connect_url: str
-    def __init__(self, connect_url: _Optional[str] = ...) -> None: ...
+    call_id: str
+    def __init__(self, connect_url: _Optional[str] = ..., call_id: _Optional[str] = ...) -> None: ...

@@ -15,11 +15,13 @@
 import asyncio
 import logging
 import uuid
-from typing import Dict, List, Optional, Type, TypeVar
+from typing import Dict, List, Optional, Type, TypeVar, cast
 
 import aiohttp
 from google.protobuf.message import Message
 from urllib.parse import urlparse
+
+from livekit.protocol.models import SensitiveInputErrorReason
 
 from ._failover import (
     FAILOVER_BACKOFF_BASE,
@@ -81,7 +83,9 @@ class ServerError(Exception):
         return self._metadata
 
     def __str__(self) -> str:
-        result = f"ServerError(code={self.code}, message={self.message}, status={self.status}"
+        result = (
+            f"{type(self).__name__}(code={self.code}, message={self.message}, status={self.status}"
+        )
         if self.metadata:
             result += f", metadata={self.metadata}"
         result += ")"
@@ -152,6 +156,45 @@ class SipCallError(ServerError):
         if extra:
             result += " [" + ", ".join(f"{k}={v}" for k, v in extra.items()) + "]"
         return result
+
+
+class SensitiveInputServerError(ServerError):
+    """A :class:`ServerError` from a sensitive input start, stop or list request, with
+    the refusal reason in :attr:`reason`.
+
+    Note: sensitive input code should catch this exception, not ``SensitiveInputError``, which is a protobuf message, not an
+    exception.
+
+    ::
+
+        try:
+            info = await lk.sip.start_sip_sensitive_input(
+                api.StartSIPSensitiveInputRequest(sip_call_id=sip_call_id)
+            )
+        except api.SensitiveInputServerError as e:
+            if e.reason != api.SensitiveInputErrorReason.SIE_CALL_NOT_ANSWERED:
+                raise
+            # The call isn't answered yet: start sensitive input once it is.
+    """
+
+    @property
+    def reason(self) -> SensitiveInputErrorReason:
+        """Why the request was refused, e.g. ``SensitiveInputErrorReason.SIE_CALL_NOT_ANSWERED``.
+        A reason this SDK does not know reads as ``SIE_UNKNOWN``."""
+        name = self.metadata.get("sensitive_input_reason", "")
+        if name not in SensitiveInputErrorReason.keys():
+            return SensitiveInputErrorReason.SIE_UNKNOWN
+        return cast(SensitiveInputErrorReason, SensitiveInputErrorReason.Value(name))
+
+    @classmethod
+    def from_server_error(cls, err: ServerError) -> "SensitiveInputServerError":
+        return cls(err.code, err.message, status=err.status, metadata=err.metadata)
+
+
+def _as_sensitive_input_error(err: ServerError) -> ServerError:
+    if "sensitive_input_reason" in err.metadata:
+        return SensitiveInputServerError.from_server_error(err)
+    return err
 
 
 # Deprecated alias for :class:`ServerError`, kept for backwards compatibility.

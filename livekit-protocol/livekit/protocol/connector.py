@@ -24,9 +24,11 @@ _sym_db = _symbol_database.Default()
 
 from . import connector_whatsapp as _connector__whatsapp_
 from . import connector_twilio as _connector__twilio_
+from . import models as _models_
+from .logger_pb import options as logger_dot_options__pb2
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x17livekit_connector.proto\x12\x07livekit\x1a livekit_connector_whatsapp.proto\x1a\x1elivekit_connector_twilio.proto*:\n\rConnectorType\x12\x0f\n\x0bUnspecified\x10\x00\x12\x0c\n\x08WhatsApp\x10\x01\x12\n\n\x06Twilio\x10\x02\x32\xec\x03\n\tConnector\x12W\n\x10\x44ialWhatsAppCall\x12 .livekit.DialWhatsAppCallRequest\x1a!.livekit.DialWhatsAppCallResponse\x12i\n\x16\x44isconnectWhatsAppCall\x12&.livekit.DisconnectWhatsAppCallRequest\x1a\'.livekit.DisconnectWhatsAppCallResponse\x12`\n\x13\x43onnectWhatsAppCall\x12#.livekit.ConnectWhatsAppCallRequest\x1a$.livekit.ConnectWhatsAppCallResponse\x12]\n\x12\x41\x63\x63\x65ptWhatsAppCall\x12\".livekit.AcceptWhatsAppCallRequest\x1a#.livekit.AcceptWhatsAppCallResponse\x12Z\n\x11\x43onnectTwilioCall\x12!.livekit.ConnectTwilioCallRequest\x1a\".livekit.ConnectTwilioCallResponseBFZ#github.com/livekit/protocol/livekit\xaa\x02\rLiveKit.Proto\xea\x02\x0eLiveKit::Protob\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x17livekit_connector.proto\x12\x07livekit\x1a livekit_connector_whatsapp.proto\x1a\x1elivekit_connector_twilio.proto\x1a\x14livekit_models.proto\x1a\x14logger/options.proto\"\x87\x01\n#StartConnectorSensitiveInputRequest\x12-\n\x10whatsapp_call_id\x18\x01 \x01(\tB\x11\xbaP\x0ewhatsappCallIDH\x00\x12)\n\x0etwilio_call_id\x18\x02 \x01(\tB\x0f\xbaP\x0ctwilioCallIDH\x00\x42\x06\n\x04\x63\x61ll\"\xb7\x01\n\"StopConnectorSensitiveInputRequest\x12-\n\x10whatsapp_call_id\x18\x01 \x01(\tB\x11\xbaP\x0ewhatsappCallIDH\x00\x12)\n\x0etwilio_call_id\x18\x02 \x01(\tB\x0f\xbaP\x0ctwilioCallIDH\x00\x12/\n\x12sensitive_input_id\x18\x03 \x01(\tB\x13\xbaP\x10sensitiveInputIDB\x06\n\x04\x63\x61ll\"\x87\x01\n#ListConnectorSensitiveInputsRequest\x12-\n\x10whatsapp_call_id\x18\x01 \x01(\tB\x11\xbaP\x0ewhatsappCallIDH\x00\x12)\n\x0etwilio_call_id\x18\x02 \x01(\tB\x0f\xbaP\x0ctwilioCallIDH\x00\x42\x06\n\x04\x63\x61ll*:\n\rConnectorType\x12\x0f\n\x0bUnspecified\x10\x00\x12\x0c\n\x08WhatsApp\x10\x01\x12\n\n\x06Twilio\x10\x02\x32\xbc\x06\n\tConnector\x12W\n\x10\x44ialWhatsAppCall\x12 .livekit.DialWhatsAppCallRequest\x1a!.livekit.DialWhatsAppCallResponse\x12i\n\x16\x44isconnectWhatsAppCall\x12&.livekit.DisconnectWhatsAppCallRequest\x1a\'.livekit.DisconnectWhatsAppCallResponse\x12`\n\x13\x43onnectWhatsAppCall\x12#.livekit.ConnectWhatsAppCallRequest\x1a$.livekit.ConnectWhatsAppCallResponse\x12]\n\x12\x41\x63\x63\x65ptWhatsAppCall\x12\".livekit.AcceptWhatsAppCallRequest\x1a#.livekit.AcceptWhatsAppCallResponse\x12Z\n\x11\x43onnectTwilioCall\x12!.livekit.ConnectTwilioCallRequest\x1a\".livekit.ConnectTwilioCallResponse\x12i\n\x1cStartConnectorSensitiveInput\x12,.livekit.StartConnectorSensitiveInputRequest\x1a\x1b.livekit.SensitiveInputInfo\x12o\n\x1bStopConnectorSensitiveInput\x12+.livekit.StopConnectorSensitiveInputRequest\x1a#.livekit.StopSensitiveInputResponse\x12r\n\x1cListConnectorSensitiveInputs\x12,.livekit.ListConnectorSensitiveInputsRequest\x1a$.livekit.ListSensitiveInputsResponseBFZ#github.com/livekit/protocol/livekit\xaa\x02\rLiveKit.Proto\xea\x02\x0eLiveKit::Protob\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
@@ -34,8 +36,28 @@ _builder.BuildTopDescriptorsAndMessages(DESCRIPTOR, 'connector', _globals)
 if not _descriptor._USE_C_DESCRIPTORS:
   _globals['DESCRIPTOR']._loaded_options = None
   _globals['DESCRIPTOR']._serialized_options = b'Z#github.com/livekit/protocol/livekit\252\002\rLiveKit.Proto\352\002\016LiveKit::Proto'
-  _globals['_CONNECTORTYPE']._serialized_start=102
-  _globals['_CONNECTORTYPE']._serialized_end=160
-  _globals['_CONNECTOR']._serialized_start=163
-  _globals['_CONNECTOR']._serialized_end=655
+  _globals['_STARTCONNECTORSENSITIVEINPUTREQUEST'].fields_by_name['whatsapp_call_id']._loaded_options = None
+  _globals['_STARTCONNECTORSENSITIVEINPUTREQUEST'].fields_by_name['whatsapp_call_id']._serialized_options = b'\272P\016whatsappCallID'
+  _globals['_STARTCONNECTORSENSITIVEINPUTREQUEST'].fields_by_name['twilio_call_id']._loaded_options = None
+  _globals['_STARTCONNECTORSENSITIVEINPUTREQUEST'].fields_by_name['twilio_call_id']._serialized_options = b'\272P\014twilioCallID'
+  _globals['_STOPCONNECTORSENSITIVEINPUTREQUEST'].fields_by_name['whatsapp_call_id']._loaded_options = None
+  _globals['_STOPCONNECTORSENSITIVEINPUTREQUEST'].fields_by_name['whatsapp_call_id']._serialized_options = b'\272P\016whatsappCallID'
+  _globals['_STOPCONNECTORSENSITIVEINPUTREQUEST'].fields_by_name['twilio_call_id']._loaded_options = None
+  _globals['_STOPCONNECTORSENSITIVEINPUTREQUEST'].fields_by_name['twilio_call_id']._serialized_options = b'\272P\014twilioCallID'
+  _globals['_STOPCONNECTORSENSITIVEINPUTREQUEST'].fields_by_name['sensitive_input_id']._loaded_options = None
+  _globals['_STOPCONNECTORSENSITIVEINPUTREQUEST'].fields_by_name['sensitive_input_id']._serialized_options = b'\272P\020sensitiveInputID'
+  _globals['_LISTCONNECTORSENSITIVEINPUTSREQUEST'].fields_by_name['whatsapp_call_id']._loaded_options = None
+  _globals['_LISTCONNECTORSENSITIVEINPUTSREQUEST'].fields_by_name['whatsapp_call_id']._serialized_options = b'\272P\016whatsappCallID'
+  _globals['_LISTCONNECTORSENSITIVEINPUTSREQUEST'].fields_by_name['twilio_call_id']._loaded_options = None
+  _globals['_LISTCONNECTORSENSITIVEINPUTSREQUEST'].fields_by_name['twilio_call_id']._serialized_options = b'\272P\014twilioCallID'
+  _globals['_CONNECTORTYPE']._serialized_start=608
+  _globals['_CONNECTORTYPE']._serialized_end=666
+  _globals['_STARTCONNECTORSENSITIVEINPUTREQUEST']._serialized_start=147
+  _globals['_STARTCONNECTORSENSITIVEINPUTREQUEST']._serialized_end=282
+  _globals['_STOPCONNECTORSENSITIVEINPUTREQUEST']._serialized_start=285
+  _globals['_STOPCONNECTORSENSITIVEINPUTREQUEST']._serialized_end=468
+  _globals['_LISTCONNECTORSENSITIVEINPUTSREQUEST']._serialized_start=471
+  _globals['_LISTCONNECTORSENSITIVEINPUTSREQUEST']._serialized_end=606
+  _globals['_CONNECTOR']._serialized_start=669
+  _globals['_CONNECTOR']._serialized_end=1497
 # @@protoc_insertion_point(module_scope)
