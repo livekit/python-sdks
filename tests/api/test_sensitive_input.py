@@ -157,6 +157,7 @@ def test_sensitive_input_refusal_raises_sensitive_input_server_error(
     assert err.message == "call not answered"
     assert err.status == 412
     assert err.metadata == meta
+    assert str(err).startswith("SensitiveInputServerError(")
 
 
 @pytest.mark.parametrize(("call", "path"), _SENSITIVE_INPUT_CALLS)
@@ -171,3 +172,4 @@ def test_sensitive_input_other_error_stays_server_error(
     assert err.message == "no such call"
     assert err.status == 404
     assert err.metadata == meta
+    assert str(err).startswith("ServerError(")

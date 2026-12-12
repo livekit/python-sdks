@@ -83,7 +83,9 @@ class ServerError(Exception):
         return self._metadata
 
     def __str__(self) -> str:
-        result = f"ServerError(code={self.code}, message={self.message}, status={self.status}"
+        result = (
+            f"{type(self).__name__}(code={self.code}, message={self.message}, status={self.status}"
+        )
         if self.metadata:
             result += f", metadata={self.metadata}"
         result += ")"
