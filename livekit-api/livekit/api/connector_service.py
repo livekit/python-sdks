@@ -216,7 +216,7 @@ class ConnectorService(Service):
     ) -> StopSensitiveInputResponse:
         """Stop a sensitive input on a WhatsApp or Twilio call. Stopping one that is
         already stopped succeeds.
-        
+
         LiveKit Cloud only.
 
         Args:

@@ -158,7 +158,22 @@ class SipCallError(ServerError):
 
 class SensitiveInputServerError(ServerError):
     """A :class:`ServerError` from a sensitive input start, stop or list request, with
-    the refusal reason in :attr:`reason`."""
+    the refusal reason in :attr:`reason`.
+
+    Note: sensitive input code should catch this exception, not ``SensitiveInputError``, which is a protobuf message, not an
+    exception.
+
+    ::
+
+        try:
+            info = await lk.sip.start_sip_sensitive_input(
+                api.StartSIPSensitiveInputRequest(sip_call_id=sip_call_id)
+            )
+        except api.SensitiveInputServerError as e:
+            if e.reason != api.SensitiveInputErrorReason.SIE_CALL_NOT_ANSWERED:
+                raise
+            # The call isn't answered yet: start sensitive input once it is.
+    """
 
     @property
     def reason(self) -> SensitiveInputErrorReason:
