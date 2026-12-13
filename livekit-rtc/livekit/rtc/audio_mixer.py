@@ -187,6 +187,13 @@ class AudioMixer:
 
         await self._queue.put(None)
 
+    def _record_timeout(self, stream: _Stream) -> bool:
+        logger.warning(f"AudioMixer: stream {stream} timeout, ignoring")
+        stalled = self._stalled_rounds.get(stream, 0) + 1
+        self._stalled_rounds[stream] = stalled
+        # After end_input(), drop a stream that keeps stalling so the drain ends.
+        return self._ending and stalled >= _MAX_STALLED_ROUNDS
+
     async def _get_contribution(
         self, stream: AsyncIterator[AudioFrame], buf: np.ndarray
     ) -> _Contribution:
@@ -202,13 +209,8 @@ class AudioMixer:
                 self._pending_reads[stream] = read
             done, _ = await asyncio.wait({read}, timeout=self._stream_timeout_ms / 1000)
             if not done:
-                logger.warning(f"AudioMixer: stream {stream} timeout, ignoring")
-                stalled = self._stalled_rounds.get(stream, 0) + 1
-                self._stalled_rounds[stream] = stalled
-                # after end_input() a stream that keeps stalling is dropped, so the drain ends
-                exhausted = self._ending and stalled >= _MAX_STALLED_ROUNDS
+                exhausted = self._record_timeout(stream)
                 break
-            self._stalled_rounds.pop(stream, None)
             if self._pending_reads.get(stream) is read:
                 del self._pending_reads[stream]
             try:
@@ -217,9 +219,9 @@ class AudioMixer:
                 exhausted = True
                 break
             except asyncio.TimeoutError:
-                # raised by the stream itself: handled like the mixer's own timeout, as before
-                logger.warning(f"AudioMixer: stream {stream} timeout, ignoring")
+                exhausted = self._record_timeout(stream)
                 break
+            self._stalled_rounds.pop(stream, None)
             new_data = np.frombuffer(frame.data.tobytes(), dtype=np.int16).reshape(
                 -1, self._num_channels
             )

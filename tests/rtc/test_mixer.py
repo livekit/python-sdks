@@ -191,3 +191,23 @@ async def test_mixer_aclose_waits_for_a_cancelled_read_to_clean_up():
 
     await mixer.aclose()
     assert cleaned_up
+
+
+@pytest.mark.asyncio
+async def test_mixer_drains_when_a_stream_keeps_raising_timeout_error():
+    class TimingOutStream:
+        def __aiter__(self):
+            return self
+
+        async def __anext__(self):
+            raise asyncio.TimeoutError
+
+    mixer = AudioMixer(sample_rate=SAMPLE_RATE, num_channels=1)
+    mixer.add_stream(TimingOutStream())
+    mixer.end_input()
+
+    try:
+        with pytest.raises(StopAsyncIteration):
+            await asyncio.wait_for(mixer.__anext__(), timeout=1)
+    finally:
+        await mixer.aclose()
