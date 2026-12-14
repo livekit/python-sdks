@@ -35,9 +35,17 @@ from livekit.protocol.sip import (
     SIPParticipantInfo,
     SIPTransport,
     SIPMediaConfig,
+    StartSIPSensitiveInputRequest,
+    StopSIPSensitiveInputRequest,
+    ListSIPSensitiveInputsRequest,
+)
+from livekit.protocol.models import (
+    SensitiveInputInfo,
+    StopSensitiveInputResponse,
+    ListSensitiveInputsResponse,
 )
 from ._service import Service
-from .twirp_client import SipCallError, ServerError
+from .twirp_client import SipCallError, ServerError, _as_sensitive_input_error
 from ._dial_timeout import (
     dial_timeout as _dial_timeout,
     pin_ringing_timeout as _pin_ringing_timeout,
@@ -823,7 +831,7 @@ class SipService(Service):
                 SVC,
                 "CreateSIPParticipant",
                 create,
-                await self._auth_header(VideoGrants(), sip=SIPGrants(call=True)),
+                await self._call_headers(),
                 SIPParticipantInfo,
                 timeout=client_timeout,
             )
@@ -872,6 +880,105 @@ class SipService(Service):
             )
         except ServerError as e:
             raise _as_sip_error(e) from None
+
+    async def start_sip_sensitive_input(
+        self, start: StartSIPSensitiveInputRequest
+    ) -> SensitiveInputInfo:
+        """Start sensitive input on a SIP call. Until every sensitive input on the call
+        is stopped, the caller's voice is silenced and their keypad digits reach only
+        participants granted ``can_receive_sensitive_data=["call_input"]``.
+
+        LiveKit Cloud only.
+
+        Args:
+            start: The call, by ``sip_call_id`` (``SIPParticipantInfo.sip_call_id`` or
+                the ``sip.callID`` participant attribute).
+
+        Returns:
+            The new sensitive input, with the ``sensitive_input_id`` to stop it with.
+
+        Raises:
+            SensitiveInputServerError: The server refused the request for a reason in
+                :attr:`SensitiveInputServerError.reason`, such as an unanswered call.
+            ServerError: Any other server error.
+        """
+        try:
+            return await self._client.request(
+                SVC,
+                "StartSIPSensitiveInput",
+                start,
+                await self._call_headers(),
+                SensitiveInputInfo,
+            )
+        except ServerError as e:
+            raise _as_sensitive_input_error(e) from None
+
+    async def stop_sip_sensitive_input(
+        self, stop: StopSIPSensitiveInputRequest
+    ) -> StopSensitiveInputResponse:
+        """Stop a sensitive input on a SIP call. Stopping one that is already stopped
+        succeeds.
+
+        LiveKit Cloud only.
+
+        Args:
+            stop: The ``sensitive_input_id`` returned by :meth:`start_sip_sensitive_input`,
+                and the call, by ``sip_call_id`` (``SIPParticipantInfo.sip_call_id`` or
+                the ``sip.callID`` participant attribute).
+
+        Returns:
+            An empty response.
+
+        Raises:
+            SensitiveInputServerError: The server refused the request for a reason in
+                :attr:`SensitiveInputServerError.reason`, for example because the call
+                has no sensitive input with this id.
+            ServerError: Any other server error.
+        """
+        try:
+            return await self._client.request(
+                SVC,
+                "StopSIPSensitiveInput",
+                stop,
+                await self._call_headers(),
+                StopSensitiveInputResponse,
+            )
+        except ServerError as e:
+            raise _as_sensitive_input_error(e) from None
+
+    async def list_sip_sensitive_inputs(
+        self, list: ListSIPSensitiveInputsRequest
+    ) -> ListSensitiveInputsResponse:
+        """List the sensitive inputs active on a SIP call.
+
+        LiveKit Cloud only.
+
+        Args:
+            list: The call, by ``sip_call_id`` (``SIPParticipantInfo.sip_call_id`` or
+                the ``sip.callID`` participant attribute).
+
+        Returns:
+            The active sensitive inputs in ``sensitive_inputs``.
+
+        Raises:
+            SensitiveInputServerError: The server refused the request for a reason in
+                :attr:`SensitiveInputServerError.reason`, for example because the call
+                is not found.
+            ServerError: Any other server error.
+        """
+        try:
+            return await self._client.request(
+                SVC,
+                "ListSIPSensitiveInputs",
+                list,
+                await self._call_headers(),
+                ListSensitiveInputsResponse,
+            )
+        except ServerError as e:
+            raise _as_sensitive_input_error(e) from None
+
+    async def _call_headers(self) -> dict[str, str]:
+        return await self._auth_header(VideoGrants(), sip=SIPGrants(call=True))
 
     async def _admin_headers(self) -> dict[str, str]:
         return await self._auth_header(VideoGrants(), sip=SIPGrants(admin=True))

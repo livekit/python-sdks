@@ -1,9 +1,11 @@
 from google.protobuf import any_pb2 as _any_pb2
 from google.protobuf import duration_pb2 as _duration_pb2
 from google.protobuf import timestamp_pb2 as _timestamp_pb2
+from .exposure_pb import options as _options_pb2
+from . import agent_dispatch as _agent_dispatch
 from . import models as _models
 from . import room as _room
-from .logger_pb import options as _options_pb2
+from .logger_pb import options as _options_pb2_1
 from google.protobuf.internal import containers as _containers
 from google.protobuf.internal import enum_type_wrapper as _enum_type_wrapper
 from google.protobuf import descriptor as _descriptor
@@ -748,8 +750,22 @@ class UpdateSIPDispatchRuleRequest(_message.Message):
     update: SIPDispatchRuleUpdate
     def __init__(self, sip_dispatch_rule_id: _Optional[str] = ..., replace: _Optional[_Union[SIPDispatchRuleInfo, _Mapping]] = ..., update: _Optional[_Union[SIPDispatchRuleUpdate, _Mapping]] = ...) -> None: ...
 
+class SIPAgentSplit(_message.Message):
+    __slots__ = ("targets",)
+    TARGETS_FIELD_NUMBER: _ClassVar[int]
+    targets: _containers.RepeatedCompositeFieldContainer[SIPAgentSplitTarget]
+    def __init__(self, targets: _Optional[_Iterable[_Union[SIPAgentSplitTarget, _Mapping]]] = ...) -> None: ...
+
+class SIPAgentSplitTarget(_message.Message):
+    __slots__ = ("agent", "weight")
+    AGENT_FIELD_NUMBER: _ClassVar[int]
+    WEIGHT_FIELD_NUMBER: _ClassVar[int]
+    agent: _agent_dispatch.RoomAgentDispatch
+    weight: int
+    def __init__(self, agent: _Optional[_Union[_agent_dispatch.RoomAgentDispatch, _Mapping]] = ..., weight: _Optional[int] = ...) -> None: ...
+
 class SIPDispatchRuleInfo(_message.Message):
-    __slots__ = ("sip_dispatch_rule_id", "rule", "trunk_ids", "hide_phone_number", "inbound_numbers", "numbers", "name", "metadata", "attributes", "room_preset", "room_config", "media", "krisp_enabled", "media_encryption", "created_at", "updated_at")
+    __slots__ = ("sip_dispatch_rule_id", "rule", "trunk_ids", "hide_phone_number", "inbound_numbers", "numbers", "name", "metadata", "attributes", "room_preset", "room_config", "agent_split", "media", "krisp_enabled", "media_encryption", "created_at", "updated_at")
     class AttributesEntry(_message.Message):
         __slots__ = ("key", "value")
         KEY_FIELD_NUMBER: _ClassVar[int]
@@ -768,6 +784,7 @@ class SIPDispatchRuleInfo(_message.Message):
     ATTRIBUTES_FIELD_NUMBER: _ClassVar[int]
     ROOM_PRESET_FIELD_NUMBER: _ClassVar[int]
     ROOM_CONFIG_FIELD_NUMBER: _ClassVar[int]
+    AGENT_SPLIT_FIELD_NUMBER: _ClassVar[int]
     MEDIA_FIELD_NUMBER: _ClassVar[int]
     KRISP_ENABLED_FIELD_NUMBER: _ClassVar[int]
     MEDIA_ENCRYPTION_FIELD_NUMBER: _ClassVar[int]
@@ -784,12 +801,13 @@ class SIPDispatchRuleInfo(_message.Message):
     attributes: _containers.ScalarMap[str, str]
     room_preset: str
     room_config: _room.RoomConfiguration
+    agent_split: SIPAgentSplit
     media: SIPMediaConfig
     krisp_enabled: bool
     media_encryption: SIPMediaEncryption
     created_at: _timestamp_pb2.Timestamp
     updated_at: _timestamp_pb2.Timestamp
-    def __init__(self, sip_dispatch_rule_id: _Optional[str] = ..., rule: _Optional[_Union[SIPDispatchRule, _Mapping]] = ..., trunk_ids: _Optional[_Iterable[str]] = ..., hide_phone_number: bool = ..., inbound_numbers: _Optional[_Iterable[str]] = ..., numbers: _Optional[_Iterable[str]] = ..., name: _Optional[str] = ..., metadata: _Optional[str] = ..., attributes: _Optional[_Mapping[str, str]] = ..., room_preset: _Optional[str] = ..., room_config: _Optional[_Union[_room.RoomConfiguration, _Mapping]] = ..., media: _Optional[_Union[SIPMediaConfig, _Mapping]] = ..., krisp_enabled: bool = ..., media_encryption: _Optional[_Union[SIPMediaEncryption, str]] = ..., created_at: _Optional[_Union[_timestamp_pb2.Timestamp, _Mapping]] = ..., updated_at: _Optional[_Union[_timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
+    def __init__(self, sip_dispatch_rule_id: _Optional[str] = ..., rule: _Optional[_Union[SIPDispatchRule, _Mapping]] = ..., trunk_ids: _Optional[_Iterable[str]] = ..., hide_phone_number: bool = ..., inbound_numbers: _Optional[_Iterable[str]] = ..., numbers: _Optional[_Iterable[str]] = ..., name: _Optional[str] = ..., metadata: _Optional[str] = ..., attributes: _Optional[_Mapping[str, str]] = ..., room_preset: _Optional[str] = ..., room_config: _Optional[_Union[_room.RoomConfiguration, _Mapping]] = ..., agent_split: _Optional[_Union[SIPAgentSplit, _Mapping]] = ..., media: _Optional[_Union[SIPMediaConfig, _Mapping]] = ..., krisp_enabled: bool = ..., media_encryption: _Optional[_Union[SIPMediaEncryption, str]] = ..., created_at: _Optional[_Union[_timestamp_pb2.Timestamp, _Mapping]] = ..., updated_at: _Optional[_Union[_timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
 
 class SIPDispatchRuleUpdate(_message.Message):
     __slots__ = ("trunk_ids", "rule", "name", "metadata", "attributes", "media_encryption", "media")
@@ -996,6 +1014,26 @@ class TransferSIPParticipantResponse(_message.Message):
     reason: SIPTransferReason
     sip_status: SIPStatus
     def __init__(self, transfer_id: _Optional[str] = ..., status: _Optional[_Union[SIPTransferStatus, str]] = ..., reason: _Optional[_Union[SIPTransferReason, str]] = ..., sip_status: _Optional[_Union[SIPStatus, _Mapping]] = ...) -> None: ...
+
+class StartSIPSensitiveInputRequest(_message.Message):
+    __slots__ = ("sip_call_id",)
+    SIP_CALL_ID_FIELD_NUMBER: _ClassVar[int]
+    sip_call_id: str
+    def __init__(self, sip_call_id: _Optional[str] = ...) -> None: ...
+
+class StopSIPSensitiveInputRequest(_message.Message):
+    __slots__ = ("sip_call_id", "sensitive_input_id")
+    SIP_CALL_ID_FIELD_NUMBER: _ClassVar[int]
+    SENSITIVE_INPUT_ID_FIELD_NUMBER: _ClassVar[int]
+    sip_call_id: str
+    sensitive_input_id: str
+    def __init__(self, sip_call_id: _Optional[str] = ..., sensitive_input_id: _Optional[str] = ...) -> None: ...
+
+class ListSIPSensitiveInputsRequest(_message.Message):
+    __slots__ = ("sip_call_id",)
+    SIP_CALL_ID_FIELD_NUMBER: _ClassVar[int]
+    sip_call_id: str
+    def __init__(self, sip_call_id: _Optional[str] = ...) -> None: ...
 
 class SIPTransferError(_message.Message):
     __slots__ = ("transfer_id", "reason", "sip_status")

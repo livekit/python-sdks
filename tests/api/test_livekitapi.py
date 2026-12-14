@@ -349,6 +349,17 @@ async def _sip_smoke():
         await lk.sip.delete_dispatch_rule(
             api.DeleteSIPDispatchRuleRequest(sip_dispatch_rule_id="SDR_abc123")
         )
+        await lk.sip.start_sip_sensitive_input(
+            api.StartSIPSensitiveInputRequest(sip_call_id="SCL_abc123")
+        )
+        await lk.sip.list_sip_sensitive_inputs(
+            api.ListSIPSensitiveInputsRequest(sip_call_id="SCL_abc123")
+        )
+        await lk.sip.stop_sip_sensitive_input(
+            api.StopSIPSensitiveInputRequest(
+                sip_call_id="SCL_abc123", sensitive_input_id="SI_abc123"
+            )
+        )
 
 
 async def _connector_smoke():
@@ -395,6 +406,17 @@ async def _connector_smoke():
                 room_name="test-room",
                 participant_identity="twilio-caller",
                 destination_country="US",
+            )
+        )
+        await lk.connector.start_connector_sensitive_input(
+            api.StartConnectorSensitiveInputRequest(twilio_call_id="CALL_TWabc123")
+        )
+        await lk.connector.list_connector_sensitive_inputs(
+            api.ListConnectorSensitiveInputsRequest(whatsapp_call_id="wacid.HBgLABC")
+        )
+        await lk.connector.stop_connector_sensitive_input(
+            api.StopConnectorSensitiveInputRequest(
+                twilio_call_id="CALL_TWabc123", sensitive_input_id="SI_abc123"
             )
         )
 
