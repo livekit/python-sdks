@@ -105,7 +105,8 @@ async def sine_wave_generator(
         amplitude: Amplitude of the sine wave, range [0.0, 1.0] (default: 0.3).
 
     Yields:
-        AudioFrame: Audio frames containing sine wave data.
+        AudioFrame: Audio frames containing sine wave data. The last frame may be
+            shorter to match the requested duration to the nearest sample.
 
     Example:
         >>> import asyncio
@@ -121,18 +122,19 @@ async def sine_wave_generator(
             "numpy is required for sine_wave_generator. Install it with: pip install numpy"
         )
 
-    blocksize = sample_rate // 10
-    total_frames = int((duration * sample_rate) // blocksize)
+    blocksize = max(1, sample_rate // 10)
+    total_samples = round(duration * sample_rate)
     t_frame = np.arange(blocksize) / sample_rate
 
-    for i in range(total_frames):
-        t = t_frame + i * blocksize / sample_rate
+    for start in range(0, total_samples, blocksize):
+        size = min(blocksize, total_samples - start)
+        t = t_frame[:size] + start / sample_rate
         signal = amplitude * np.sin(2 * np.pi * freq * t)
         signal_int16 = np.int16(signal * 32767)
         frame = AudioFrame(
             signal_int16.tobytes(),
             sample_rate,
             1,
-            blocksize,
+            size,
         )
         yield frame
