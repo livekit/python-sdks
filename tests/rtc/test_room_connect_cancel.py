@@ -30,13 +30,17 @@ import asyncio
 import ctypes
 import os
 from types import SimpleNamespace
-from typing import Callable
+from typing import Callable, Iterator
 
 import pytest
+from google.protobuf.descriptor import Descriptor, FieldDescriptor
+from google.protobuf.message import Message
 
 from livekit import rtc
 from livekit.rtc._ffi_client import FfiClient, FfiQueue
 from livekit.rtc._proto import ffi_pb2 as proto_ffi
+from livekit.rtc._proto import room_pb2 as proto_room
+from livekit.rtc.room import _owned_handles
 
 
 class FakeFfiLib:
@@ -140,6 +144,27 @@ def participant_connected_event(handle: int, room_handle: int) -> proto_ffi.FfiE
     return event
 
 
+def text_stream_opened_event(handle: int, room_handle: int) -> proto_ffi.FfiEvent:
+    event = proto_ffi.FfiEvent()
+    event.room_event.room_handle = room_handle
+    event.room_event.text_stream_opened.reader.handle.id = handle
+    return event
+
+
+def byte_stream_opened_event(handle: int, room_handle: int) -> proto_ffi.FfiEvent:
+    event = proto_ffi.FfiEvent()
+    event.room_event.room_handle = room_handle
+    event.room_event.byte_stream_opened.reader.handle.id = handle
+    return event
+
+
+def data_track_published_event(handle: int, room_handle: int) -> proto_ffi.FfiEvent:
+    event = proto_ffi.FfiEvent()
+    event.room_event.room_handle = room_handle
+    event.room_event.data_track_published.track.handle.id = handle
+    return event
+
+
 async def wait_until(predicate: Callable[[], bool], timeout: float = 1.0) -> None:
     loop = asyncio.get_running_loop()
     deadline = loop.time() + timeout
@@ -166,11 +191,15 @@ async def test_cancelled_connect_disconnects_and_releases_the_room(fake_ffi: Fak
     assert fake_ffi.methods == ["connect"]
 
     # The native attempt completes after the caller has given up, and the room
-    # forwards one event before the disconnect is answered. A second room's event
+    # forwards events before the disconnect is answered. A second room's events
     # must not be touched.
     fake_ffi.room_events_on_disconnect = [
         track_published_event(handle=11, room_handle=7),
-        participant_connected_event(handle=12, room_handle=99),
+        text_stream_opened_event(handle=12, room_handle=7),
+        byte_stream_opened_event(handle=13, room_handle=7),
+        data_track_published_event(handle=14, room_handle=7),
+        participant_connected_event(handle=20, room_handle=99),
+        text_stream_opened_event(handle=21, room_handle=99),
     ]
     fake_ffi.deliver_connect()
     await wait_until(lambda: "disconnect" in fake_ffi.methods)
@@ -181,10 +210,11 @@ async def test_cancelled_connect_disconnects_and_releases_the_room(fake_ffi: Fak
     assert fake_ffi.requests[2].disconnect.room_handle == 7
 
     # The room handle, the handles from the connect result (local participant,
-    # remote participant, its publication) and the handle carried by the event are
-    # all owned by the client and must be dropped. The other room's handle is not.
+    # remote participant, its publication) and the handles carried by the events
+    # (publication, text and byte stream readers, data track) are all owned by the
+    # client and must be dropped. The other room's handles are not.
     await wait_until(lambda: not fake_ffi.queue._subscribers)
-    assert sorted(fake_ffi.lib.dropped) == [7, 8, 9, 10, 11]
+    assert sorted(fake_ffi.lib.dropped) == [7, 8, 9, 10, 11, 12, 13, 14]
 
 
 async def test_cancelled_connect_that_fails_natively_only_unsubscribes(fake_ffi: FakeFfi) -> None:
@@ -238,3 +268,53 @@ async def test_connect_after_a_cancelled_connect_keeps_using_the_new_subscriptio
     assert await room.sid == "RM_second"
 
     await asyncio.wait_for(room.disconnect(), 1)
+
+
+def _owned_handle_paths(
+    descriptor: Descriptor, path: tuple[FieldDescriptor, ...] = ()
+) -> Iterator[tuple[FieldDescriptor, ...]]:
+    """Paths from ``descriptor`` to every ``FfiOwnedHandle`` it can carry."""
+    for field in descriptor.fields:
+        if field.message_type is None or field in path:
+            continue
+        if field.message_type.full_name == "livekit.proto.FfiOwnedHandle":
+            yield path + (field,)
+        else:
+            yield from _owned_handle_paths(field.message_type, path + (field,))
+
+
+def _set_handle(
+    event: proto_room.RoomEvent, path: tuple[FieldDescriptor, ...], handle: int
+) -> None:
+    message: Message = event
+    for field in path:
+        child = getattr(message, field.name)
+        # A repeated message field is a container: hand over one element.
+        message = child.add() if hasattr(child, "add") else child
+    message.id = handle  # type: ignore[attr-defined]
+
+
+ROOM_EVENT_HANDLE_PATHS = list(_owned_handle_paths(proto_room.RoomEvent.DESCRIPTOR))
+
+
+def test_room_event_handle_paths_are_found() -> None:
+    # Guards the walk below: these kinds are known to carry handles.
+    kinds = {path[0].name for path in ROOM_EVENT_HANDLE_PATHS}
+    assert {"participant_connected", "track_published", "track_subscribed"} <= kinds
+
+
+@pytest.mark.parametrize("path", ROOM_EVENT_HANDLE_PATHS, ids=lambda p: ".".join(f.name for f in p))
+def test_owned_handles_covers_every_room_event_handle(
+    fake_ffi: FakeFfi, path: tuple[FieldDescriptor, ...]
+) -> None:
+    # Every handle a room event can hand over must be dropped when a cancelled
+    # connection is torn down, including kinds added to room.proto later.
+    event = proto_ffi.FfiEvent()
+    event.room_event.room_handle = 7
+    _set_handle(event.room_event, path, 42)
+
+    handles = _owned_handles(event, room_handle=7)
+    assert [h.handle for h in handles] == [42]
+    for h in handles:
+        h.dispose()
+    assert fake_ffi.lib.dropped == [42]
