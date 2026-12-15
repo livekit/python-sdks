@@ -170,10 +170,14 @@ class ConnectError(Exception):
 def _owned_handles(event: proto_ffi.FfiEvent, room_handle: int) -> list[FfiHandle]:
     """Handles that a room event transfers to the client, for the given room.
 
-    The FFI hands participant, publication, track and buffer handles over with these
-    events, and the client owns them. The normal path wraps each one in a Python object
-    that drops it when the object is collected; a room torn down without those objects
-    has to drop them itself, or the native registry keeps it alive.
+    The FFI hands participant, publication, track, buffer, stream reader and data track
+    handles over with these events, and the client owns them. The normal path wraps
+    each one in a Python object that drops it when the object is collected; a room torn
+    down without those objects has to drop them itself, or the native registry keeps it
+    alive.
+
+    This covers every ``RoomEvent`` kind whose payload carries an owned handle. A new
+    one added to ``room.proto`` has to be added here too.
     """
     if event.WhichOneof("message") != "room_event":
         return []
@@ -193,6 +197,12 @@ def _owned_handles(event: proto_ffi.FfiEvent, room_handle: int) -> list[FfiHandl
         and room_event.data_packet_received.WhichOneof("value") == "user"
     ):
         return [FfiHandle(room_event.data_packet_received.user.data.handle.id)]
+    if which == "text_stream_opened":
+        return [FfiHandle(room_event.text_stream_opened.reader.handle.id)]
+    if which == "byte_stream_opened":
+        return [FfiHandle(room_event.byte_stream_opened.reader.handle.id)]
+    if which == "data_track_published":
+        return [FfiHandle(room_event.data_track_published.track.handle.id)]
     return []
 
 
