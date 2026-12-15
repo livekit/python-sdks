@@ -9,6 +9,22 @@ class _OnceCallbackTarget(NamedTuple):
     callback: Callable
 
 
+def _wrapper_accepts(callback: Callable, args: tuple[Any, ...]) -> bool:
+    # A decorator may supply arguments that appear in the wrapped signature.
+    try:
+        sig = inspect.signature(callback, follow_wrapped=False)
+    except (TypeError, ValueError):
+        # Opaque wrappers such as lru_cache can wrap another decorator.
+        wrapped = getattr(callback, "__wrapped__", None)
+        return wrapped is not None and _wrapper_accepts(wrapped, args)
+
+    try:
+        sig.bind(*args)
+    except TypeError:
+        return False
+    return True
+
+
 # `asyncio.iscoroutinefunction` also treats a callable tagged with this private
 # sentinel as a coroutine function (cpython/Lib/asyncio/coroutines.py:30-32);
 # `inspect.iscoroutinefunction` never has.
@@ -56,9 +72,9 @@ class EventEmitter(Generic[T_contra]):
             callables = list(self._events[event])
             for callback in callables:
                 try:
+                    # once() registers a variadic wrapper around the user's callback.
+                    target = callback
                     sig = inspect.signature(callback)
-                    # once() registers a variadic wrapper. Use the wrapped
-                    # callback's signature for both trimming and binding.
                     once_target = (
                         getattr(callback, "_once_callback", None)
                         if inspect.isfunction(callback)
@@ -67,6 +83,7 @@ class EventEmitter(Generic[T_contra]):
                     if isinstance(once_target, _OnceCallbackTarget):
                         try:
                             sig = inspect.signature(once_target.callback)
+                            target = once_target.callback
                         except (TypeError, ValueError):
                             pass  # Use the wrapper signature if the target has none.
 
@@ -85,8 +102,12 @@ class EventEmitter(Generic[T_contra]):
                         num_args = min(len(args), num_params)
                         callback_args = args[:num_args]
 
-                    # Argument mismatches raise. Exceptions in the handler are logged.
-                    sig.bind(*callback_args)
+                    try:
+                        sig.bind(*callback_args)
+                    except TypeError:
+                        if not _wrapper_accepts(target, callback_args):
+                            raise
+
                     try:
                         callback(*callback_args)
                     except Exception:

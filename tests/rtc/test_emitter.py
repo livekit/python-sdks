@@ -89,6 +89,50 @@ def test_on_uses_callable_signature() -> None:
     assert calls == [1]
 
 
+@pytest.mark.parametrize("once", [False, True], ids=["on", "once"])
+@pytest.mark.parametrize("cached", [False, True], ids=["wraps", "cached"])
+def test_decorator_can_inject_an_argument(once: bool, cached: bool) -> None:
+    emitter = EventEmitter[Literal["update"]]()
+    calls: list[tuple[str, int]] = []
+
+    def handler(ctx: str, value: int) -> None:
+        calls.append((ctx, value))
+
+    @functools.wraps(handler)
+    def with_ctx(*args: int) -> None:
+        handler("ctx", *args)
+
+    register = emitter.once if once else emitter.on
+    register("update", functools.lru_cache()(with_ctx) if cached else with_ctx)
+    emitter.on("update", lambda value: calls.append(("next", value)))
+
+    emitter.emit("update", 1)
+    assert calls == [("ctx", 1), ("next", 1)]
+
+    calls.clear()
+    emitter.emit("update", 2)
+    assert calls == ([("next", 2)] if once else [("ctx", 2), ("next", 2)])
+
+
+@pytest.mark.parametrize("once", [False, True], ids=["on", "once"])
+def test_passthrough_decorator_trims_extra_args(once: bool) -> None:
+    emitter = EventEmitter[Literal["update"]]()
+    calls: list[int] = []
+
+    def handler(value: int) -> None:
+        calls.append(value)
+
+    @functools.wraps(handler)
+    def passthrough(*args: int) -> None:
+        handler(*args)
+
+    register = emitter.once if once else emitter.on
+    register("update", passthrough)
+    emitter.emit("update", 1, 2, 3)
+
+    assert calls == [1]
+
+
 def test_varargs() -> None:
     EventTypes = Literal["whatever"]
 
