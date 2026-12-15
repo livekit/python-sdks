@@ -47,3 +47,28 @@ def test_request_leaves_no_ctypes_array_type_in_garbage() -> None:
         check=True,
     )
     assert result.stdout.strip() == "0"
+
+
+_REJECTED_REQUEST = """
+from livekit.rtc._ffi_client import FfiClient
+from livekit.rtc._proto import ffi_pb2 as proto_ffi
+
+req = proto_ffi.FfiRequest()
+req.text_stream_close.writer_handle = 2**63  # no such handle
+try:
+    FfiClient.instance.request(req)
+except RuntimeError as e:
+    print(e)
+"""
+
+
+def test_rejected_request_raises_with_its_type() -> None:
+    for flags in ([], ["-O"]):
+        result = subprocess.run(
+            [sys.executable, *flags, "-c", _REJECTED_REQUEST],
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=30,
+        )
+        assert result.stdout.strip() == "FFI request 'text_stream_close' failed", flags
