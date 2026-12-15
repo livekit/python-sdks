@@ -14,13 +14,38 @@
 
 from __future__ import annotations
 
-import time
 import asyncio
+import threading
+import time
+from typing import Any, Callable
 
 from ._ffi_client import FfiHandle, FfiClient
 from ._proto import audio_frame_pb2 as proto_audio_frame
 from ._proto import ffi_pb2 as proto_ffi
 from .audio_frame import AudioFrame
+
+
+def _call_on_loop(
+    loop: asyncio.AbstractEventLoop | None, callback: Callable[..., None], *args: Any
+) -> None:
+    """Run `callback` on `loop` if it is running on another thread, else run it here."""
+    try:
+        running_loop = asyncio.get_running_loop()
+    except RuntimeError:
+        running_loop = None
+
+    if loop is not None and loop.is_running() and running_loop is not loop:
+        loop.call_soon_threadsafe(callback, *args)
+    else:
+        callback(*args)
+
+
+def _finish_waiter(fut: asyncio.Future[None], handle: asyncio.TimerHandle | None) -> None:
+    """Cancel a detached playout timer and release the waiters of its future."""
+    if handle is not None:
+        handle.cancel()
+    if not fut.done():
+        fut.set_result(None)
 
 
 class AudioSource:
@@ -53,7 +78,12 @@ class AudioSource:
         """
         self._sample_rate = sample_rate
         self._num_channels = num_channels
-        self._loop = loop or asyncio.get_event_loop()
+        self._loop: asyncio.AbstractEventLoop | None = loop
+        if self._loop is None:
+            try:
+                self._loop = asyncio.get_running_loop()
+            except RuntimeError:
+                self._loop = None
 
         req = proto_ffi.FfiRequest()
         req.new_audio_source.type = proto_audio_frame.AudioSourceType.AUDIO_SOURCE_NATIVE
@@ -67,6 +97,8 @@ class AudioSource:
 
         self._last_capture = 0.0
         self._q_size = 0.0
+        self._capture_gen = 0
+        self._lock = threading.Lock()
         self._join_handle: asyncio.TimerHandle | None = None
         self._join_fut: asyncio.Future[None] | None = None
 
@@ -83,7 +115,8 @@ class AudioSource:
     @property
     def queued_duration(self) -> float:
         """The current duration (in seconds) of audio data queued for playback."""
-        return max(self._q_size - time.monotonic() + self._last_capture, 0.0)
+        with self._lock:
+            return max(self._q_size - time.monotonic() + self._last_capture, 0.0)
 
     def clear_queue(self) -> None:
         """
@@ -96,8 +129,23 @@ class AudioSource:
         """
         req = proto_ffi.FfiRequest()
         req.clear_audio_buffer.source_handle = self._ffi_handle.handle
-        _ = FfiClient.instance.request(req)
-        self._release_waiter()
+        # The native clear shares the lock with capture_frame()'s submission, so a capture
+        # is ordered entirely before the clear or entirely after it. The cleared audio's
+        # future and timer are detached here, so a later capture starts with fresh ones.
+        with self._lock:
+            _ = FfiClient.instance.request(req)
+            self._last_capture = 0.0
+            self._q_size = 0.0
+            fut, handle = self._join_fut, self._join_handle
+            self._join_fut = None
+            self._join_handle = None
+        if fut is not None:
+            _call_on_loop(fut.get_loop(), _finish_waiter, fut, handle)
+
+    def _get_loop(self) -> asyncio.AbstractEventLoop:
+        if self._loop is None or self._loop.is_closed():
+            self._loop = asyncio.get_running_loop()
+        return self._loop
 
     async def capture_frame(self, frame: AudioFrame) -> None:
         """
@@ -116,21 +164,10 @@ class AudioSource:
             Exception: If there is an error during frame capture.
         """
 
-        if frame.samples_per_channel == 0 or self._ffi_handle.disposed:
+        if frame.samples_per_channel == 0 or getattr(self._ffi_handle, "disposed", False):
             return
 
-        now = time.monotonic()
-        elapsed = 0.0 if self._last_capture == 0.0 else now - self._last_capture
-        self._q_size += frame.samples_per_channel / self.sample_rate - elapsed
-        self._last_capture = now
-
-        if self._join_handle:
-            self._join_handle.cancel()
-
-        if self._join_fut is None:
-            self._join_fut = self._loop.create_future()
-
-        self._join_handle = self._loop.call_later(self._q_size, self._release_waiter)
+        loop = self._get_loop()
 
         req = proto_ffi.FfiRequest()
         req.capture_audio_frame.source_handle = self._ffi_handle.handle
@@ -140,14 +177,42 @@ class AudioSource:
         # callback is let through, and wait_for drops the ones of other captures.
         async_id: int | None = None
         queue = FfiClient.instance.queue.subscribe(
-            loop=self._loop,
+            loop=loop,
             filter_fn=lambda e: (
                 e.WhichOneof("message") == "capture_audio_frame"
                 and (async_id is None or e.capture_audio_frame.async_id == async_id)
             ),
         )
         try:
-            resp = FfiClient.instance.request(req)
+            # The playout state update and the native submission happen under one lock,
+            # shared with clear_queue(), so a clear never lands between the two.
+            with self._lock:
+                self._capture_gen += 1
+                current_gen = self._capture_gen
+
+                now = time.monotonic()
+                elapsed = 0.0 if self._last_capture == 0.0 else now - self._last_capture
+                # Clamp the remaining backlog: if the timer that resets it never ran (its
+                # loop closed), the expired time must not shorten this frame.
+                self._q_size = (
+                    max(self._q_size - elapsed, 0.0) + frame.samples_per_channel / self.sample_rate
+                )
+                self._last_capture = now
+                q_size = self._q_size
+
+                if self._join_handle:
+                    self._join_handle.cancel()
+
+                if (
+                    self._join_fut is None
+                    or self._join_fut.get_loop() is not loop
+                    or self._join_fut.get_loop().is_closed()
+                ):
+                    self._join_fut = loop.create_future()
+
+                self._join_handle = loop.call_later(q_size, self._release_waiter, current_gen)
+
+                resp = FfiClient.instance.request(req)
             async_id = resp.capture_audio_frame.async_id
             cb: proto_ffi.FfiEvent = await queue.wait_for(
                 lambda e: e.capture_audio_frame.async_id == resp.capture_audio_frame.async_id
@@ -167,25 +232,51 @@ class AudioSource:
         audio queue is empty.
         """
 
-        if self._join_fut is None:
+        # One read: clear_queue() on another thread may detach the future at any point,
+        # and it still releases the detached one.
+        fut = self._join_fut
+        if fut is None:
             return
 
-        await asyncio.shield(self._join_fut)
+        await asyncio.shield(fut)
 
-    def _release_waiter(self) -> None:
-        if self._join_fut is None:
-            return  # could be None when clear_queue is called
+    def _release_waiter(self, gen: int | None = None) -> None:
+        with self._lock:
+            if gen is not None and gen != self._capture_gen:
+                return
 
-        if not self._join_fut.done():
-            self._join_fut.set_result(None)
+            if self._join_handle is not None:
+                self._join_handle.cancel()
+                self._join_handle = None
 
-        self._last_capture = 0.0
-        self._q_size = 0.0
-        self._join_fut = None
+            if self._join_fut is None:
+                return  # could be None when clear_queue is called
 
-    async def aclose(self) -> None:
-        """Close the audio source
+            if not self._join_fut.done():
+                self._join_fut.set_result(None)
+
+            self._last_capture = 0.0
+            self._q_size = 0.0
+            self._join_fut = None
+
+    def _release_waiter_threadsafe(self) -> None:
+        _call_on_loop(self._loop, self._release_waiter)
+
+    def close(self) -> None:
+        """Close the audio source.
 
         This method cleans up resources associated with the audio source.
         """
+        self._release_waiter_threadsafe()
         self._ffi_handle.dispose()
+
+    async def aclose(self) -> None:
+        """Close the audio source without blocking the event loop.
+
+        This method cleans up resources associated with the audio source.
+        """
+        # aclose() may run on another thread's loop (asyncio.run(source.aclose()), see
+        # #832); the playout waiter belongs to the source's loop and is released there.
+        self._release_waiter_threadsafe()
+        if not getattr(self._ffi_handle, "disposed", False):
+            await asyncio.to_thread(self._ffi_handle.dispose)
