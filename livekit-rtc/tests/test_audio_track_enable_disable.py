@@ -15,9 +15,11 @@
 """Server-backed audio subscription toggle test."""
 
 import asyncio
+import contextlib
 import math
 import os
 from array import array
+from typing import AsyncIterator, Tuple
 
 import pytest
 
@@ -41,10 +43,12 @@ async def _received_packets(track: rtc.Track) -> int:
     )
 
 
-@skip_if_no_credentials()  # type: ignore[untyped-decorator]
-@pytest.mark.asyncio
-async def test_audio_track_enable_disable() -> None:
-    room_name = unique_room_name("audio-track-toggle")
+@contextlib.asynccontextmanager
+async def _subscribed_audio(
+    room_base: str,
+) -> AsyncIterator[Tuple[rtc.Room, rtc.LocalTrackPublication, rtc.RemoteTrackPublication]]:
+    """Publishes a tone from one room and yields once another room has subscribed to it."""
+    room_name = unique_room_name(room_base)
     url = os.environ["LIVEKIT_URL"]
     sender, receiver = rtc.Room(), rtc.Room()
     source = rtc.AudioSource(48000, 1)
@@ -70,6 +74,20 @@ async def test_audio_track_enable_disable() -> None:
         )
         task = asyncio.create_task(publish_audio())
         publication = await ensure_track_subscribed(receiver, local_pub.sid)
+        yield receiver, local_pub, publication
+    finally:
+        if task is not None:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+        await receiver.disconnect()
+        await sender.disconnect()
+        await source.aclose()
+
+
+@skip_if_no_credentials()  # type: ignore[untyped-decorator]
+@pytest.mark.asyncio
+async def test_audio_track_enable_disable() -> None:
+    async with _subscribed_audio("audio-track-toggle") as (receiver, local_pub, publication):
         track = publication.track
         assert track is not None
         assert publication.enabled
@@ -106,6 +124,23 @@ async def test_audio_track_enable_disable() -> None:
         assert not unsubscribed.done()
         assert not local_pub.muted
 
+
+# Against a local `livekit-server --dev` this passes, but against the server CI uses
+# the re-subscription usually never arrives. Non-strict, so it keeps running and an
+# unexpected pass shows up as XPASS. Remove the marker once #996 is resolved.
+@pytest.mark.xfail(
+    reason="set_subscribed(True) after set_subscribed(False) does not re-subscribe "
+    "against the CI server (#996)",
+    strict=False,
+)
+@skip_if_no_credentials()  # type: ignore[untyped-decorator]
+@pytest.mark.asyncio
+async def test_audio_track_resubscribe_resets_enabled() -> None:
+    async with _subscribed_audio("audio-track-resubscribe") as (receiver, local_pub, publication):
+        unsubscribed = expect_room_event(
+            receiver, "track_unsubscribed", lambda _track, pub, _p: pub.sid == publication.sid
+        )
+
         # A genuinely new subscription resets the locally observable state.
         publication.set_enabled(False)
         publication.set_subscribed(False)
@@ -114,10 +149,3 @@ async def test_audio_track_enable_disable() -> None:
         publication.set_subscribed(True)
         resubscribed = await ensure_track_subscribed(receiver, local_pub.sid)
         assert resubscribed.enabled
-    finally:
-        if task is not None:
-            task.cancel()
-            await asyncio.gather(task, return_exceptions=True)
-        await receiver.disconnect()
-        await sender.disconnect()
-        await source.aclose()
