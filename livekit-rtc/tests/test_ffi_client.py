@@ -50,6 +50,9 @@ def test_request_leaves_no_ctypes_array_type_in_garbage() -> None:
 
 
 _REJECTED_REQUEST = """
+import os
+import sys
+
 from livekit.rtc._ffi_client import FfiClient
 from livekit.rtc._proto import ffi_pb2 as proto_ffi
 
@@ -58,7 +61,9 @@ req.text_stream_close.writer_handle = 2**63  # no such handle
 try:
     FfiClient.instance.request(req)
 except RuntimeError as e:
-    print(e)
+    sys.stdout.write(f"{e}\\n")
+sys.stdout.flush()
+os._exit(0)
 """
 
 
