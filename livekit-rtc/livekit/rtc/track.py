@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import weakref
 from typing import TYPE_CHECKING, List, Optional, Union
-from ._ffi_client import FfiHandle, FfiClient
+from ._ffi_client import FfiHandle, FfiClient, request_callback
 from ._proto import ffi_pb2 as proto_ffi
 from ._proto import track_pb2 as proto_track
 from ._proto import stats_pb2 as proto_stats
@@ -136,14 +136,7 @@ class Track:
         req = proto_ffi.FfiRequest()
         req.get_stats.track_handle = self._ffi_handle.handle
 
-        queue = FfiClient.instance.queue.subscribe()
-        try:
-            resp = FfiClient.instance.request(req)
-            cb: proto_ffi.FfiEvent = await queue.wait_for(
-                lambda e: e.get_stats.async_id == resp.get_stats.async_id
-            )
-        finally:
-            FfiClient.instance.queue.unsubscribe(queue)
+        cb: proto_ffi.FfiEvent = await request_callback(req, "get_stats")
 
         if cb.get_stats.error:
             raise Exception(cb.get_stats.error)

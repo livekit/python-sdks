@@ -75,6 +75,9 @@ class VideoGrants:
     # allow participant to subscribe to metrics
     can_subscribe_metrics: Optional[bool] = None
 
+    # sensitivity classes of data packets the participant may receive, e.g. ["call_input"]
+    can_receive_sensitive_data: Optional[List[str]] = None
+
 
 @dataclass
 class SIPGrants:

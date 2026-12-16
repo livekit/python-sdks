@@ -44,6 +44,7 @@ class AVSynchronizer:
         self._max_delay_tolerance_ms = _max_delay_tolerance_ms
 
         self._stopped = False
+        self._video_generation = 0
         # the time of the last video/audio frame captured
         self._last_video_time: float = 0
         self._last_audio_time: float = 0
@@ -82,6 +83,8 @@ class AVSynchronizer:
 
     async def clear_queue(self) -> None:
         self._audio_source.clear_queue()
+        # A frame may already be out of the queue, waiting for its capture time.
+        self._video_generation += 1
         while not self._video_queue.empty():
             await self._video_queue.get()
             self._video_queue.task_done()
@@ -99,11 +102,17 @@ class AVSynchronizer:
     async def _capture_video(self) -> None:
         while not self._stopped:
             frame, timestamp = await self._video_queue.get()
-            async with self._fps_controller:
+            generation = self._video_generation
+            try:
+                await self._fps_controller.wait_next_process()
+                if generation != self._video_generation:
+                    continue
                 self._video_source.capture_frame(frame)
                 if timestamp is not None:
                     self._last_video_time = timestamp
-            self._video_queue.task_done()
+                self._fps_controller.after_process()
+            finally:
+                self._video_queue.task_done()
 
     async def aclose(self) -> None:
         self._stopped = True
@@ -179,10 +188,13 @@ class _FPSController:
 
     def after_process(self) -> None:
         """Update timing information after processing a frame."""
-        assert self._next_frame_time is not None, "wait_next_process must be called first"
+        now = time.perf_counter()
+        if self._next_frame_time is None:
+            # reset() ran after wait_next_process() for this frame (e.g. during its sleep)
+            self._next_frame_time = now
 
         # update timing information
-        self._send_timestamps.append(time.perf_counter())
+        self._send_timestamps.append(now)
 
         # calculate next frame time
         self._next_frame_time += self._frame_interval

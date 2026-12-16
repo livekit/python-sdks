@@ -115,13 +115,16 @@ T = TypeVar("T")
 class FfiQueue(Generic[T]):
     def __init__(self) -> None:
         self._lock = threading.RLock()
+        self._put_lock = threading.RLock()
         # Format: (queue, loop, filter_fn or None)
         self._subscribers: List[
             tuple[Queue[T], asyncio.AbstractEventLoop, Optional[Callable[[T], bool]]]
         ] = []
 
     def put(self, item: T) -> None:
-        with self._lock:
+        # _put_lock keeps concurrent puts in order at every subscriber. subscribe and
+        # unsubscribe replace the list instead of mutating it, so they don't wait for a put
+        with self._put_lock:
             for queue, loop, filter_fn in self._subscribers:
                 # If filter provided, skip items that don't match
                 if filter_fn is not None:
@@ -157,7 +160,7 @@ class FfiQueue(Generic[T]):
         with self._lock:
             queue = Queue[T]()
             loop = loop or asyncio.get_event_loop()
-            self._subscribers.append((queue, loop, filter_fn))
+            self._subscribers = [*self._subscribers, (queue, loop, filter_fn)]
             return queue
 
     def unsubscribe(self, queue: Queue[T]) -> None:
@@ -165,7 +168,7 @@ class FfiQueue(Generic[T]):
             # looping here is ok, since we don't expect a lot of subscribers
             for i, (q, _, _) in enumerate(self._subscribers):
                 if q == queue:
-                    self._subscribers.pop(i)
+                    self._subscribers = self._subscribers[:i] + self._subscribers[i + 1 :]
                     break
 
 
@@ -319,3 +322,63 @@ class FfiClient:
         resp.ParseFromString(resp_data)
         FfiHandle(handle).dispose()
         return resp
+
+
+async def request_callback(
+    req: proto_ffi.FfiRequest,
+    callback_field: str,
+    response_field: Optional[str] = None,
+    *,
+    on_async_id: Optional[Callable[[int], None]] = None,
+) -> proto_ffi.FfiEvent:
+    """Issues ``req`` and waits for the callback event that answers it.
+
+    Requests that complete asynchronously return an ``async_id`` and report the outcome
+    later, as an ``FfiEvent`` whose ``callback_field`` carries the same ``async_id``.
+
+    ``FfiQueue.put`` schedules every event a subscription accepts onto the subscriber's
+    event loop, so a subscription without a filter costs the loop a wakeup per FFI event
+    for as long as the call waits, including every frame event of every open media
+    stream. This subscribes to ``callback_field`` events only, and to the one with this
+    request's ``async_id`` once it is known.
+
+    The subscription is created before the request is sent because the native side can
+    deliver the callback before the request returns. Until the response arrives, every
+    callback of that kind is let through, and the ones of other requests are discarded.
+
+    Args:
+        req: The request to send.
+        callback_field: Field of ``FfiEvent`` that carries the callback.
+        response_field: Field of ``FfiResponse`` that carries the ``async_id``. Defaults
+            to ``callback_field``.
+        on_async_id: Called with the request's ``async_id`` as soon as the request
+            returns, before the first ``await``. A caller that can be cancelled while
+            waiting uses it to keep the id, since the callback of a cancelled wait is
+            otherwise unreachable and the request itself cannot be aborted.
+
+    Returns:
+        The callback event.
+    """
+    response_field = response_field or callback_field
+    # Written from this task after the request returns, read from the FFI callback thread.
+    pending: List[Optional[int]] = [None]
+
+    def accept(event: proto_ffi.FfiEvent) -> bool:
+        if event.WhichOneof("message") != callback_field:
+            return False
+        async_id = pending[0]
+        return async_id is None or getattr(event, callback_field).async_id == async_id
+
+    ffi = FfiClient.instance
+    queue = ffi.queue.subscribe(filter_fn=accept)
+    try:
+        async_id = getattr(ffi.request(req), response_field).async_id
+        pending[0] = async_id
+        if on_async_id is not None:
+            on_async_id(async_id)
+        callback: proto_ffi.FfiEvent = await queue.wait_for(
+            lambda e: getattr(e, callback_field).async_id == async_id
+        )
+        return callback
+    finally:
+        ffi.queue.unsubscribe(queue)

@@ -67,6 +67,7 @@ class AudioMixer:
         # _ending signals that no new streams will be added,
         # but we continue processing until all streams are exhausted.
         self._ending: bool = False
+        self._closed: bool = False
         self._mixer_task: asyncio.Task = asyncio.create_task(self._mixer())
 
     def add_stream(self, stream: AsyncIterator[AudioFrame]) -> None:
@@ -106,8 +107,12 @@ class AudioMixer:
         return self
 
     async def __anext__(self) -> AudioFrame:
+        if self._closed:
+            raise StopAsyncIteration
         item = await self._queue.get()
         if item is None:
+            self._closed = True
+            self._queue.put_nowait(None)
             raise StopAsyncIteration
         return item
 
@@ -115,20 +120,27 @@ class AudioMixer:
         """
         Immediately stop mixing and close the mixer.
 
-        This cancels the mixing task, and any unconsumed output in the queue may be dropped.
+        This cancels the mixing task and drops any unconsumed output in the queue.
+        An iterator waiting for output is released, and subsequent iteration stops.
         Pending stream reads are cancelled and awaited, so a stream must let
         asyncio.CancelledError propagate once its cleanup is done.
         """
         self._ending = True
-        self._mixer_task.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await self._mixer_task
-        pending = list(self._pending_reads.values())
-        self._pending_reads.clear()
-        for read in pending:
-            _discard_read(read)
-        # let the streams finish their cleanup before the mixer counts as closed
-        await asyncio.gather(*pending, return_exceptions=True)
+        self._closed = True
+        try:
+            self._mixer_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await self._mixer_task
+            pending = list(self._pending_reads.values())
+            self._pending_reads.clear()
+            for read in pending:
+                _discard_read(read)
+            # let the streams finish their cleanup before the mixer counts as closed
+            await asyncio.gather(*pending, return_exceptions=True)
+        finally:
+            while not self._queue.empty():
+                self._queue.get_nowait()
+            self._queue.put_nowait(None)
 
     def end_input(self) -> None:
         """
@@ -187,6 +199,13 @@ class AudioMixer:
 
         await self._queue.put(None)
 
+    def _record_timeout(self, stream: _Stream) -> bool:
+        logger.warning(f"AudioMixer: stream {stream} timeout, ignoring")
+        stalled = self._stalled_rounds.get(stream, 0) + 1
+        self._stalled_rounds[stream] = stalled
+        # After end_input(), drop a stream that keeps stalling so the drain ends.
+        return self._ending and stalled >= _MAX_STALLED_ROUNDS
+
     async def _get_contribution(
         self, stream: AsyncIterator[AudioFrame], buf: np.ndarray
     ) -> _Contribution:
@@ -202,13 +221,8 @@ class AudioMixer:
                 self._pending_reads[stream] = read
             done, _ = await asyncio.wait({read}, timeout=self._stream_timeout_ms / 1000)
             if not done:
-                logger.warning(f"AudioMixer: stream {stream} timeout, ignoring")
-                stalled = self._stalled_rounds.get(stream, 0) + 1
-                self._stalled_rounds[stream] = stalled
-                # after end_input() a stream that keeps stalling is dropped, so the drain ends
-                exhausted = self._ending and stalled >= _MAX_STALLED_ROUNDS
+                exhausted = self._record_timeout(stream)
                 break
-            self._stalled_rounds.pop(stream, None)
             if self._pending_reads.get(stream) is read:
                 del self._pending_reads[stream]
             try:
@@ -217,9 +231,9 @@ class AudioMixer:
                 exhausted = True
                 break
             except asyncio.TimeoutError:
-                # raised by the stream itself: handled like the mixer's own timeout, as before
-                logger.warning(f"AudioMixer: stream {stream} timeout, ignoring")
+                exhausted = self._record_timeout(stream)
                 break
+            self._stalled_rounds.pop(stream, None)
             new_data = np.frombuffer(frame.data.tobytes(), dtype=np.int16).reshape(
                 -1, self._num_channels
             )

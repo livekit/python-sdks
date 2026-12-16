@@ -12,9 +12,10 @@ from google.protobuf.internal import builder as _builder
 _sym_db = _symbol_database.Default()
 
 
+from . import room_pb2 as room__pb2
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x17track_publication.proto\x12\rlivekit.proto\"X\n#EnableRemoteTrackPublicationRequest\x12 \n\x18track_publication_handle\x18\x01 \x02(\x04\x12\x0f\n\x07\x65nabled\x18\x02 \x02(\x08\"&\n$EnableRemoteTrackPublicationResponse\"o\n,UpdateRemoteTrackPublicationDimensionRequest\x12 \n\x18track_publication_handle\x18\x01 \x02(\x04\x12\r\n\x05width\x18\x02 \x02(\r\x12\x0e\n\x06height\x18\x03 \x02(\r\"/\n-UpdateRemoteTrackPublicationDimensionResponse\"y\n\'SetRemoteTrackPublicationQualityRequest\x12 \n\x18track_publication_handle\x18\x01 \x02(\x04\x12,\n\x07quality\x18\x02 \x02(\x0e\x32\x1b.livekit.proto.VideoQuality\"*\n(SetRemoteTrackPublicationQualityResponse*W\n\x0cVideoQuality\x12\x15\n\x11VIDEO_QUALITY_LOW\x10\x00\x12\x18\n\x14VIDEO_QUALITY_MEDIUM\x10\x01\x12\x16\n\x12VIDEO_QUALITY_HIGH\x10\x02\x42\x10\xaa\x02\rLiveKit.Proto')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x17track_publication.proto\x12\rlivekit.proto\x1a\nroom.proto\"X\n#EnableRemoteTrackPublicationRequest\x12 \n\x18track_publication_handle\x18\x01 \x02(\x04\x12\x0f\n\x07\x65nabled\x18\x02 \x02(\x08\"&\n$EnableRemoteTrackPublicationResponse\"o\n,UpdateRemoteTrackPublicationDimensionRequest\x12 \n\x18track_publication_handle\x18\x01 \x02(\x04\x12\r\n\x05width\x18\x02 \x02(\r\x12\x0e\n\x06height\x18\x03 \x02(\r\"/\n-UpdateRemoteTrackPublicationDimensionResponse\"y\n\'SetRemoteTrackPublicationQualityRequest\x12 \n\x18track_publication_handle\x18\x01 \x02(\x04\x12,\n\x07quality\x18\x02 \x02(\x0e\x32\x1b.livekit.proto.VideoQuality\"*\n(SetRemoteTrackPublicationQualityResponse\"\x83\x01\n-SetRemoteTrackPublicationFecProtectionRequest\x12 \n\x18track_publication_handle\x18\x01 \x02(\x04\x12\x30\n\nprotection\x18\x02 \x02(\x0b\x32\x1c.livekit.proto.FecProtection\"0\n.SetRemoteTrackPublicationFecProtectionResponse*W\n\x0cVideoQuality\x12\x15\n\x11VIDEO_QUALITY_LOW\x10\x00\x12\x18\n\x14VIDEO_QUALITY_MEDIUM\x10\x01\x12\x16\n\x12VIDEO_QUALITY_HIGH\x10\x02\x42\x10\xaa\x02\rLiveKit.Proto')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
@@ -22,18 +23,22 @@ _builder.BuildTopDescriptorsAndMessages(DESCRIPTOR, 'track_publication_pb2', _gl
 if _descriptor._USE_C_DESCRIPTORS == False:
   _globals['DESCRIPTOR']._options = None
   _globals['DESCRIPTOR']._serialized_options = b'\252\002\rLiveKit.Proto'
-  _globals['_VIDEOQUALITY']._serialized_start=501
-  _globals['_VIDEOQUALITY']._serialized_end=588
-  _globals['_ENABLEREMOTETRACKPUBLICATIONREQUEST']._serialized_start=42
-  _globals['_ENABLEREMOTETRACKPUBLICATIONREQUEST']._serialized_end=130
-  _globals['_ENABLEREMOTETRACKPUBLICATIONRESPONSE']._serialized_start=132
-  _globals['_ENABLEREMOTETRACKPUBLICATIONRESPONSE']._serialized_end=170
-  _globals['_UPDATEREMOTETRACKPUBLICATIONDIMENSIONREQUEST']._serialized_start=172
-  _globals['_UPDATEREMOTETRACKPUBLICATIONDIMENSIONREQUEST']._serialized_end=283
-  _globals['_UPDATEREMOTETRACKPUBLICATIONDIMENSIONRESPONSE']._serialized_start=285
-  _globals['_UPDATEREMOTETRACKPUBLICATIONDIMENSIONRESPONSE']._serialized_end=332
-  _globals['_SETREMOTETRACKPUBLICATIONQUALITYREQUEST']._serialized_start=334
-  _globals['_SETREMOTETRACKPUBLICATIONQUALITYREQUEST']._serialized_end=455
-  _globals['_SETREMOTETRACKPUBLICATIONQUALITYRESPONSE']._serialized_start=457
-  _globals['_SETREMOTETRACKPUBLICATIONQUALITYRESPONSE']._serialized_end=499
+  _globals['_VIDEOQUALITY']._serialized_start=697
+  _globals['_VIDEOQUALITY']._serialized_end=784
+  _globals['_ENABLEREMOTETRACKPUBLICATIONREQUEST']._serialized_start=54
+  _globals['_ENABLEREMOTETRACKPUBLICATIONREQUEST']._serialized_end=142
+  _globals['_ENABLEREMOTETRACKPUBLICATIONRESPONSE']._serialized_start=144
+  _globals['_ENABLEREMOTETRACKPUBLICATIONRESPONSE']._serialized_end=182
+  _globals['_UPDATEREMOTETRACKPUBLICATIONDIMENSIONREQUEST']._serialized_start=184
+  _globals['_UPDATEREMOTETRACKPUBLICATIONDIMENSIONREQUEST']._serialized_end=295
+  _globals['_UPDATEREMOTETRACKPUBLICATIONDIMENSIONRESPONSE']._serialized_start=297
+  _globals['_UPDATEREMOTETRACKPUBLICATIONDIMENSIONRESPONSE']._serialized_end=344
+  _globals['_SETREMOTETRACKPUBLICATIONQUALITYREQUEST']._serialized_start=346
+  _globals['_SETREMOTETRACKPUBLICATIONQUALITYREQUEST']._serialized_end=467
+  _globals['_SETREMOTETRACKPUBLICATIONQUALITYRESPONSE']._serialized_start=469
+  _globals['_SETREMOTETRACKPUBLICATIONQUALITYRESPONSE']._serialized_end=511
+  _globals['_SETREMOTETRACKPUBLICATIONFECPROTECTIONREQUEST']._serialized_start=514
+  _globals['_SETREMOTETRACKPUBLICATIONFECPROTECTIONREQUEST']._serialized_end=645
+  _globals['_SETREMOTETRACKPUBLICATIONFECPROTECTIONRESPONSE']._serialized_start=647
+  _globals['_SETREMOTETRACKPUBLICATIONFECPROTECTIONRESPONSE']._serialized_end=695
 # @@protoc_insertion_point(module_scope)

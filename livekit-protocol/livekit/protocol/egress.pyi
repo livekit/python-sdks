@@ -1,5 +1,6 @@
 from . import models as _models
-from .logger_pb import options as _options_pb2
+from .exposure_pb import options as _options_pb2
+from .logger_pb import options as _options_pb2_1
 from google.protobuf.internal import containers as _containers
 from google.protobuf.internal import enum_type_wrapper as _enum_type_wrapper
 from google.protobuf import descriptor as _descriptor
@@ -660,6 +661,38 @@ class AutoTrackEgress(_message.Message):
     azure: AzureBlobUpload
     aliOSS: AliOSSUpload
     def __init__(self, filepath: _Optional[str] = ..., disable_manifest: bool = ..., s3: _Optional[_Union[S3Upload, _Mapping]] = ..., gcp: _Optional[_Union[GCPUpload, _Mapping]] = ..., azure: _Optional[_Union[AzureBlobUpload, _Mapping]] = ..., aliOSS: _Optional[_Union[AliOSSUpload, _Mapping]] = ...) -> None: ...
+
+class ParticipantEgressConfig(_message.Message):
+    __slots__ = ("prefer_screen_share", "capture_data", "preset", "advanced", "outputs", "storage", "webhooks")
+    PREFER_SCREEN_SHARE_FIELD_NUMBER: _ClassVar[int]
+    CAPTURE_DATA_FIELD_NUMBER: _ClassVar[int]
+    PRESET_FIELD_NUMBER: _ClassVar[int]
+    ADVANCED_FIELD_NUMBER: _ClassVar[int]
+    OUTPUTS_FIELD_NUMBER: _ClassVar[int]
+    STORAGE_FIELD_NUMBER: _ClassVar[int]
+    WEBHOOKS_FIELD_NUMBER: _ClassVar[int]
+    prefer_screen_share: bool
+    capture_data: bool
+    preset: EncodingOptionsPreset
+    advanced: EncodingOptions
+    outputs: _containers.RepeatedCompositeFieldContainer[Output]
+    storage: StorageConfig
+    webhooks: _containers.RepeatedCompositeFieldContainer[_models.WebhookConfig]
+    def __init__(self, prefer_screen_share: bool = ..., capture_data: bool = ..., preset: _Optional[_Union[EncodingOptionsPreset, str]] = ..., advanced: _Optional[_Union[EncodingOptions, _Mapping]] = ..., outputs: _Optional[_Iterable[_Union[Output, _Mapping]]] = ..., storage: _Optional[_Union[StorageConfig, _Mapping]] = ..., webhooks: _Optional[_Iterable[_Union[_models.WebhookConfig, _Mapping]]] = ...) -> None: ...
+
+class TrackEgressConfig(_message.Message):
+    __slots__ = ("preset", "advanced", "outputs", "storage", "webhooks")
+    PRESET_FIELD_NUMBER: _ClassVar[int]
+    ADVANCED_FIELD_NUMBER: _ClassVar[int]
+    OUTPUTS_FIELD_NUMBER: _ClassVar[int]
+    STORAGE_FIELD_NUMBER: _ClassVar[int]
+    WEBHOOKS_FIELD_NUMBER: _ClassVar[int]
+    preset: EncodingOptionsPreset
+    advanced: EncodingOptions
+    outputs: _containers.RepeatedCompositeFieldContainer[Output]
+    storage: StorageConfig
+    webhooks: _containers.RepeatedCompositeFieldContainer[_models.WebhookConfig]
+    def __init__(self, preset: _Optional[_Union[EncodingOptionsPreset, str]] = ..., advanced: _Optional[_Union[EncodingOptions, _Mapping]] = ..., outputs: _Optional[_Iterable[_Union[Output, _Mapping]]] = ..., storage: _Optional[_Union[StorageConfig, _Mapping]] = ..., webhooks: _Optional[_Iterable[_Union[_models.WebhookConfig, _Mapping]]] = ...) -> None: ...
 
 class ExportReplayRequest(_message.Message):
     __slots__ = ("replay_id", "start_offset_ms", "end_offset_ms", "template", "web", "media", "preset", "advanced", "outputs", "storage", "webhooks")

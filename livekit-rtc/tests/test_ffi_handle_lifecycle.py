@@ -22,6 +22,19 @@ import pytest
 from livekit.rtc._ffi_client import FfiClient, FfiHandle
 
 
+# livekit-ffi can abort a process during interpreter shutdown: a tokio worker panics
+# on its way out, where the panic cannot unwind (#833). It is about 0.5-1% of runs on
+# Linux and unrelated to the Python handle bookkeeping these subprocesses check.
+# Until the runtime shuts down cleanly, a subprocess that died that way still shows
+# the failure this test is after (a failed assertion, or an error the interpreter
+# reports at exit), so only that specific abort is tolerated.
+_KNOWN_SHUTDOWN_ABORT = "thread caused non-unwinding panic"
+
+
+def _aborted_by_known_shutdown_panic(result: subprocess.CompletedProcess[str]) -> bool:
+    return result.returncode == -6 and _KNOWN_SHUTDOWN_ABORT in result.stderr
+
+
 def test_active_runtime_invalid_handle_asserts() -> None:
     FfiClient.instance
     with pytest.raises(AssertionError):
@@ -75,7 +88,7 @@ def test_live_handles_marked_consumed_and_no_assert_after_dispose() -> None:
         text=True,
         timeout=60,
     )
-    assert result.returncode == 0, result.stderr
+    assert result.returncode == 0 or _aborted_by_known_shutdown_panic(result), result.stderr
     assert result.stdout.strip() == "ok"
     assert "AssertionError" not in result.stderr
     assert "Exception ignored" not in result.stderr
@@ -104,6 +117,6 @@ sys.exit(0)
         text=True,
         timeout=60,
     )
-    assert result.returncode == 0
+    assert result.returncode == 0 or _aborted_by_known_shutdown_panic(result), result.stderr
     assert "AssertionError" not in result.stderr
     assert "Exception ignored" not in result.stderr

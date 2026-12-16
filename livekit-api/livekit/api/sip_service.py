@@ -35,9 +35,17 @@ from livekit.protocol.sip import (
     SIPParticipantInfo,
     SIPTransport,
     SIPMediaConfig,
+    StartSIPSensitiveInputRequest,
+    StopSIPSensitiveInputRequest,
+    ListSIPSensitiveInputsRequest,
+)
+from livekit.protocol.models import (
+    SensitiveInputInfo,
+    StopSensitiveInputResponse,
+    ListSensitiveInputsResponse,
 )
 from ._service import Service
-from .twirp_client import SipCallError, ServerError
+from .twirp_client import SipCallError, ServerError, _as_sensitive_input_error
 from ._dial_timeout import (
     dial_timeout as _dial_timeout,
     pin_ringing_timeout as _pin_ringing_timeout,
@@ -55,6 +63,17 @@ def _as_sip_error(err: ServerError) -> ServerError:
     if "sip_status_code" in err.metadata or "sip_transfer_reason" in err.metadata:
         return SipCallError.from_server_error(err)
     return err
+
+
+def _set_list_update(dst: ListUpdate, value: ListUpdate | list[str]) -> None:
+    """Copy a list argument of the *_fields helpers into the request's ListUpdate."""
+    # The server rejects an empty ListUpdate, failing the whole update, so an empty
+    # value ([] or ListUpdate()) leaves the field unset: the list is not changed.
+    if isinstance(value, ListUpdate):
+        if value.ByteSize():
+            dst.CopyFrom(value)  # keeps clear as well as set/add/remove
+    elif value:
+        dst.set.extend(value)
 
 
 class SipService(Service):
@@ -76,8 +95,9 @@ class SipService(Service):
         api_key: str,
         api_secret: str,
         failover: bool = True,
+        timeout: Optional[aiohttp.ClientTimeout] = None,
     ):
-        super().__init__(session, url, api_key, api_secret, failover=failover)
+        super().__init__(session, url, api_key, api_secret, failover=failover, timeout=timeout)
 
     async def create_inbound_trunk(
         self, create: CreateSIPInboundTrunkRequest
@@ -193,26 +213,11 @@ class SipService(Service):
             media=media,
         )
         if numbers is not None:
-            if isinstance(numbers, ListUpdate):
-                update.numbers.set.extend(numbers.set)
-                update.numbers.add.extend(numbers.add)
-                update.numbers.remove.extend(numbers.remove)
-            else:
-                update.numbers.set.extend(numbers)
+            _set_list_update(update.numbers, numbers)
         if allowed_addresses is not None:
-            if isinstance(allowed_addresses, ListUpdate):
-                update.allowed_addresses.set.extend(allowed_addresses.set)
-                update.allowed_addresses.add.extend(allowed_addresses.add)
-                update.allowed_addresses.remove.extend(allowed_addresses.remove)
-            else:
-                update.allowed_addresses.set.extend(allowed_addresses)
+            _set_list_update(update.allowed_addresses, allowed_addresses)
         if allowed_numbers is not None:
-            if isinstance(allowed_numbers, ListUpdate):
-                update.allowed_numbers.set.extend(allowed_numbers.set)
-                update.allowed_numbers.add.extend(allowed_numbers.add)
-                update.allowed_numbers.remove.extend(allowed_numbers.remove)
-            else:
-                update.allowed_numbers.set.extend(allowed_numbers)
+            _set_list_update(update.allowed_numbers, allowed_numbers)
 
         return await self._client.request(
             SVC,
@@ -376,12 +381,7 @@ class SipService(Service):
             media=media,
         )
         if numbers is not None:
-            if isinstance(numbers, ListUpdate):
-                update.numbers.set.extend(numbers.set)
-                update.numbers.add.extend(numbers.add)
-                update.numbers.remove.extend(numbers.remove)
-            else:
-                update.numbers.set.extend(numbers)
+            _set_list_update(update.numbers, numbers)
 
         return await self._client.request(
             SVC,
@@ -652,12 +652,7 @@ class SipService(Service):
             attributes=attributes,
         )
         if trunk_ids is not None:
-            if isinstance(trunk_ids, ListUpdate):
-                update.trunk_ids.set.extend(trunk_ids.set)
-                update.trunk_ids.add.extend(trunk_ids.add)
-                update.trunk_ids.remove.extend(trunk_ids.remove)
-            else:
-                update.trunk_ids.set.extend(trunk_ids)
+            _set_list_update(update.trunk_ids, trunk_ids)
 
         return await self._client.request(
             SVC,
@@ -822,7 +817,7 @@ class SipService(Service):
                 SVC,
                 "CreateSIPParticipant",
                 create,
-                await self._auth_header(VideoGrants(), sip=SIPGrants(call=True)),
+                await self._call_headers(),
                 SIPParticipantInfo,
                 timeout=client_timeout,
             )
@@ -871,6 +866,105 @@ class SipService(Service):
             )
         except ServerError as e:
             raise _as_sip_error(e) from None
+
+    async def start_sip_sensitive_input(
+        self, start: StartSIPSensitiveInputRequest
+    ) -> SensitiveInputInfo:
+        """Start sensitive input on a SIP call. Until every sensitive input on the call
+        is stopped, the caller's voice is silenced and their keypad digits reach only
+        participants granted ``can_receive_sensitive_data=["call_input"]``.
+
+        LiveKit Cloud only.
+
+        Args:
+            start: The call, by ``sip_call_id`` (``SIPParticipantInfo.sip_call_id`` or
+                the ``sip.callID`` participant attribute).
+
+        Returns:
+            The new sensitive input, with the ``sensitive_input_id`` to stop it with.
+
+        Raises:
+            SensitiveInputServerError: The server refused the request for a reason in
+                :attr:`SensitiveInputServerError.reason`, such as an unanswered call.
+            ServerError: Any other server error.
+        """
+        try:
+            return await self._client.request(
+                SVC,
+                "StartSIPSensitiveInput",
+                start,
+                await self._call_headers(),
+                SensitiveInputInfo,
+            )
+        except ServerError as e:
+            raise _as_sensitive_input_error(e) from None
+
+    async def stop_sip_sensitive_input(
+        self, stop: StopSIPSensitiveInputRequest
+    ) -> StopSensitiveInputResponse:
+        """Stop a sensitive input on a SIP call. Stopping one that is already stopped
+        succeeds.
+
+        LiveKit Cloud only.
+
+        Args:
+            stop: The ``sensitive_input_id`` returned by :meth:`start_sip_sensitive_input`,
+                and the call, by ``sip_call_id`` (``SIPParticipantInfo.sip_call_id`` or
+                the ``sip.callID`` participant attribute).
+
+        Returns:
+            An empty response.
+
+        Raises:
+            SensitiveInputServerError: The server refused the request for a reason in
+                :attr:`SensitiveInputServerError.reason`, for example because the call
+                has no sensitive input with this id.
+            ServerError: Any other server error.
+        """
+        try:
+            return await self._client.request(
+                SVC,
+                "StopSIPSensitiveInput",
+                stop,
+                await self._call_headers(),
+                StopSensitiveInputResponse,
+            )
+        except ServerError as e:
+            raise _as_sensitive_input_error(e) from None
+
+    async def list_sip_sensitive_inputs(
+        self, list: ListSIPSensitiveInputsRequest
+    ) -> ListSensitiveInputsResponse:
+        """List the sensitive inputs active on a SIP call.
+
+        LiveKit Cloud only.
+
+        Args:
+            list: The call, by ``sip_call_id`` (``SIPParticipantInfo.sip_call_id`` or
+                the ``sip.callID`` participant attribute).
+
+        Returns:
+            The active sensitive inputs in ``sensitive_inputs``.
+
+        Raises:
+            SensitiveInputServerError: The server refused the request for a reason in
+                :attr:`SensitiveInputServerError.reason`, for example because the call
+                is not found.
+            ServerError: Any other server error.
+        """
+        try:
+            return await self._client.request(
+                SVC,
+                "ListSIPSensitiveInputs",
+                list,
+                await self._call_headers(),
+                ListSensitiveInputsResponse,
+            )
+        except ServerError as e:
+            raise _as_sensitive_input_error(e) from None
+
+    async def _call_headers(self) -> dict[str, str]:
+        return await self._auth_header(VideoGrants(), sip=SIPGrants(call=True))
 
     async def _admin_headers(self) -> dict[str, str]:
         return await self._auth_header(VideoGrants(), sip=SIPGrants(admin=True))

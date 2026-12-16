@@ -16,11 +16,13 @@ import asyncio
 import functools
 import logging
 import uuid
-from typing import Any, Dict, List, Optional, Tuple, Type, TypeVar
+from typing import Any, Dict, List, Optional, Tuple, Type, TypeVar, cast
 
 import aiohttp
 from google.protobuf.message import Message
 from urllib.parse import urlparse
+
+from livekit.protocol.models import SensitiveInputErrorReason
 
 from ._failover import (
     FAILOVER_BACKOFF_BASE,
@@ -89,7 +91,9 @@ class ServerError(Exception):
         )
 
     def __str__(self) -> str:
-        result = f"ServerError(code={self.code}, message={self.message}, status={self.status}"
+        result = (
+            f"{type(self).__name__}(code={self.code}, message={self.message}, status={self.status}"
+        )
         if self.metadata:
             result += f", metadata={self.metadata}"
         result += ")"
@@ -162,6 +166,45 @@ class SipCallError(ServerError):
         return result
 
 
+class SensitiveInputServerError(ServerError):
+    """A :class:`ServerError` from a sensitive input start, stop or list request, with
+    the refusal reason in :attr:`reason`.
+
+    Note: sensitive input code should catch this exception, not ``SensitiveInputError``, which is a protobuf message, not an
+    exception.
+
+    ::
+
+        try:
+            info = await lk.sip.start_sip_sensitive_input(
+                api.StartSIPSensitiveInputRequest(sip_call_id=sip_call_id)
+            )
+        except api.SensitiveInputServerError as e:
+            if e.reason != api.SensitiveInputErrorReason.SIE_CALL_NOT_ANSWERED:
+                raise
+            # The call isn't answered yet: start sensitive input once it is.
+    """
+
+    @property
+    def reason(self) -> SensitiveInputErrorReason:
+        """Why the request was refused, e.g. ``SensitiveInputErrorReason.SIE_CALL_NOT_ANSWERED``.
+        A reason this SDK does not know reads as ``SIE_UNKNOWN``."""
+        name = self.metadata.get("sensitive_input_reason", "")
+        if name not in SensitiveInputErrorReason.keys():
+            return SensitiveInputErrorReason.SIE_UNKNOWN
+        return cast(SensitiveInputErrorReason, SensitiveInputErrorReason.Value(name))
+
+    @classmethod
+    def from_server_error(cls, err: ServerError) -> "SensitiveInputServerError":
+        return cls(err.code, err.message, status=err.status, metadata=err.metadata)
+
+
+def _as_sensitive_input_error(err: ServerError) -> ServerError:
+    if "sensitive_input_reason" in err.metadata:
+        return SensitiveInputServerError.from_server_error(err)
+    return err
+
+
 # Deprecated alias for :class:`ServerError`, kept for backwards compatibility.
 TwirpError = ServerError
 
@@ -203,6 +246,7 @@ class TwirpClient:
         prefix: str = DEFAULT_PREFIX,
         failover: bool = True,
         *,
+        timeout: Optional[aiohttp.ClientTimeout] = None,
         _failover_force: bool = False,
         _failover_backoff: float = FAILOVER_BACKOFF_BASE,
     ) -> None:
@@ -216,6 +260,10 @@ class TwirpClient:
         self.pkg = pkg
         self.prefix = prefix
         self._session = session
+        # Applies to every request this client issues, unless a call passes its
+        # own. Lets a caller who supplies a shared session still give the API a
+        # deadline of its own, without touching the session's.
+        self._timeout = timeout
         # _failover_force / _failover_backoff are internal test-only knobs.
         self._failover = failover
         self._failover_force = _failover_force
@@ -245,11 +293,18 @@ class TwirpClient:
         headers[REQUEST_ID_HEADER] = str(uuid.uuid4())
         serialized_data = data.SerializeToString()
 
-        # The effective per-attempt timeout is the per-call override, or the
-        # session default; used to gate failover for short requests.
-        effective_timeout = timeout.total if timeout else None
-        if effective_timeout is None and self._session.timeout is not None:
-            effective_timeout = self._session.timeout.total
+        # The per-attempt timeout is the per-call override, then this client's
+        # default, then the session default. aiohttp treats an explicit
+        # ``timeout=None`` as "no timeout at all" rather than "use the session
+        # default" — only a *missing* argument selects the session timeout — so
+        # resolve the fallback here and pass the result explicitly.
+        request_timeout = timeout
+        if request_timeout is None:
+            request_timeout = self._timeout
+        if request_timeout is None:
+            request_timeout = self._session.timeout
+        # Used to gate failover for short requests.
+        effective_timeout = request_timeout.total if request_timeout is not None else None
         host = urlparse(self._origin).hostname
         max_attempts = failover_attempts(
             self._failover, host, self._failover_force, effective_timeout
@@ -271,7 +326,7 @@ class TwirpClient:
             error_data: Dict = {}
             try:
                 async with self._session.post(
-                    url, headers=headers, data=serialized_data, timeout=timeout
+                    url, headers=headers, data=serialized_data, timeout=request_timeout
                 ) as resp:
                     if resp.status == 200:
                         return response_class.FromString(await resp.read())
@@ -304,17 +359,18 @@ class TwirpClient:
                 # With no fallback origin, a retryable failure is retried against the same host.
                 next_origin = current_origin
 
+            next_base = current_base if next_origin == current_origin else next_origin
             reason = transport_exc if transport_exc is not None else f"status {retryable_status}"
             logger.warning(
                 "livekit API request to %s failed (%s), retrying with fallback url %s",
-                current_origin,
+                current_base,
                 reason,
-                next_origin,
+                next_base,
             )
             await asyncio.sleep(self._failover_backoff * (2**attempt))
             attempted.add(host_key(next_origin))
             current_origin = next_origin
-            current_base = next_origin
+            current_base = next_base
 
         raise RuntimeError("failover loop exited without returning")  # unreachable
 

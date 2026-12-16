@@ -22,7 +22,7 @@ from typing import Callable, Dict, Literal, Optional, cast, Mapping
 import warnings
 
 from .event_emitter import EventEmitter
-from ._ffi_client import FfiClient, FfiHandle
+from ._ffi_client import FfiClient, FfiHandle, request_callback
 from ._proto import ffi_pb2 as proto_ffi
 from ._proto import participant_pb2 as proto_participant
 from ._proto import room_pb2 as proto_room
@@ -31,7 +31,7 @@ from ._proto.participant_pb2 import DisconnectReason
 from ._proto.room_pb2 import ConnectionState, SimulateScenarioKind
 from ._proto.track_pb2 import TrackKind
 from ._proto.rpc_pb2 import RpcMethodInvocationEvent
-from ._utils import BroadcastQueue
+from ._utils import BroadcastQueue, Queue
 from .e2ee import E2EEManager, E2EEOptions
 from .log import logger
 from .participant import (
@@ -167,6 +167,45 @@ class ConnectError(Exception):
         self.message = message
 
 
+def _owned_handles(event: proto_ffi.FfiEvent, room_handle: int) -> list[FfiHandle]:
+    """Handles that a room event transfers to the client, for the given room.
+
+    The FFI hands participant, publication, track, buffer, stream reader and data track
+    handles over with these events, and the client owns them. The normal path wraps
+    each one in a Python object that drops it when the object is collected; a room torn
+    down without those objects has to drop them itself, or the native registry keeps it
+    alive.
+
+    This covers every ``RoomEvent`` kind whose payload carries an owned handle. A new
+    one added to ``room.proto`` has to be added here too.
+    """
+    if event.WhichOneof("message") != "room_event":
+        return []
+    room_event = event.room_event
+    if room_event.room_handle != room_handle:
+        return []
+
+    which = room_event.WhichOneof("message")
+    if which == "participant_connected":
+        return [FfiHandle(room_event.participant_connected.info.handle.id)]
+    if which == "track_published":
+        return [FfiHandle(room_event.track_published.publication.handle.id)]
+    if which == "track_subscribed":
+        return [FfiHandle(room_event.track_subscribed.track.handle.id)]
+    if (
+        which == "data_packet_received"
+        and room_event.data_packet_received.WhichOneof("value") == "user"
+    ):
+        return [FfiHandle(room_event.data_packet_received.user.data.handle.id)]
+    if which == "text_stream_opened":
+        return [FfiHandle(room_event.text_stream_opened.reader.handle.id)]
+    if which == "byte_stream_opened":
+        return [FfiHandle(room_event.byte_stream_opened.reader.handle.id)]
+    if which == "data_track_published":
+        return [FfiHandle(room_event.data_track_published.track.handle.id)]
+    return []
+
+
 class Room(EventEmitter[EventTypes]):
     def __init__(
         self,
@@ -190,6 +229,8 @@ class Room(EventEmitter[EventTypes]):
         self._first_sid_future = asyncio.Future[str]()
         self._local_participant: LocalParticipant | None = None
         self._is_connecting: bool = False
+        # Cleanups for connects whose caller stopped waiting before the FFI answered.
+        self._connect_cleanup_tasks: set[asyncio.Task] = set()
 
         # active incoming stream readers, keyed by FFI reader handle id
         self._text_stream_readers: Dict[int, TextStreamReader] = {}
@@ -470,6 +511,11 @@ class Room(EventEmitter[EventTypes]):
         Raises:
             ConnectError: If the connection fails.
 
+        Cancelling this coroutine stops waiting for the connection, but the FFI
+        connect request is already in flight and cannot be aborted. The room is
+        then disconnected as soon as the native attempt completes, so it does not
+        stay connected in the background.
+
         Example:
             ```python
             room = Room()
@@ -577,19 +623,21 @@ class Room(EventEmitter[EventTypes]):
                 e.WhichOneof("message") not in ("audio_stream_event", "video_stream_event")
             ),
         )
+        ffi_queue = self._ffi_queue
+        connect_async_id: int | None = None
 
         try:
-            queue = FfiClient.instance.queue.subscribe()
-            try:
-                resp = FfiClient.instance.request(req)
-                cb: proto_ffi.FfiEvent = await queue.wait_for(
-                    lambda e: e.connect.async_id == resp.connect.async_id
-                )
-            finally:
-                FfiClient.instance.queue.unsubscribe(queue)
+
+            def remember_connect_async_id(async_id: int) -> None:
+                nonlocal connect_async_id
+                connect_async_id = async_id
+
+            cb: proto_ffi.FfiEvent = await request_callback(
+                req, "connect", on_async_id=remember_connect_async_id
+            )
 
             if cb.connect.error:
-                FfiClient.instance.queue.unsubscribe(self._ffi_queue)
+                FfiClient.instance.queue.unsubscribe(ffi_queue)
                 raise ConnectError(cb.connect.error)
 
             self._ffi_handle = FfiHandle(cb.connect.result.room.handle.id)
@@ -617,13 +665,19 @@ class Room(EventEmitter[EventTypes]):
             # start listening to room events
             self._task = self._loop.create_task(self._listen_task())
         except BaseException as e:
-            if self._ffi_handle is None and hasattr(self, "_ffi_queue"):
-                FfiClient.instance.queue.unsubscribe(self._ffi_queue)
-            self._fail_first_sid(
-                RuntimeError("room connection was cancelled")
-                if isinstance(e, asyncio.CancelledError)
-                else e
-            )
+            cancelled = isinstance(e, asyncio.CancelledError)
+            if cancelled and connect_async_id is not None and self._ffi_handle is None:
+                # The connect request is already with the FFI and cannot be aborted, so
+                # the room is closed whenever the native attempt lands instead of being
+                # left behind with the same identity.
+                task = self._loop.create_task(
+                    self._abort_cancelled_connect(connect_async_id, ffi_queue)
+                )
+                self._connect_cleanup_tasks.add(task)
+                task.add_done_callback(self._connect_cleanup_tasks.discard)
+            elif self._ffi_handle is None:
+                FfiClient.instance.queue.unsubscribe(ffi_queue)
+            self._fail_first_sid(RuntimeError("room connection was cancelled") if cancelled else e)
             raise
         finally:
             self._is_connecting = False
@@ -639,6 +693,73 @@ class Room(EventEmitter[EventTypes]):
         ready_req.ready_for_room_event.room_handle = self._ffi_handle.handle
         FfiClient.instance.request(ready_req)
 
+    async def _abort_cancelled_connect(
+        self, async_id: int, ffi_queue: Queue[proto_ffi.FfiEvent]
+    ) -> None:
+        """Closes the room of a connect that completed after its caller stopped waiting.
+
+        Cancelling ``Room.connect`` cannot stop the native attempt, which keeps running
+        until the server answers. The FFI then holds the room and waits for the
+        ready-for-room-event handshake before reporting it as connected. Answering that
+        handshake and disconnecting releases the room right away, so the abandoned
+        session does not keep the identity and the handshake is not left to time out.
+
+        The connect result and the room events hand over handles that the client owns.
+        The normal path wraps them in Python objects that drop them; here they are
+        dropped directly, since nothing else would, and a surviving participant handle
+        keeps the native room alive.
+        """
+        owned: list[FfiHandle] = []
+        room_handle: FfiHandle | None = None
+        try:
+            while True:
+                event = await ffi_queue.get()
+                if event.WhichOneof("message") == "connect" and event.connect.async_id == async_id:
+                    break
+
+            if event.connect.error:
+                return  # the native attempt failed on its own, nothing to close
+
+            result = event.connect.result
+            owned.append(FfiHandle(result.local_participant.handle.id))
+            for participant in result.participants:
+                owned.append(FfiHandle(participant.participant.handle.id))
+                owned.extend(FfiHandle(pub.handle.id) for pub in participant.publications)
+
+            room_handle = FfiHandle(result.room.handle.id)
+            ready_req = proto_ffi.FfiRequest()
+            ready_req.ready_for_room_event.room_handle = room_handle.handle
+            FfiClient.instance.request(ready_req)
+
+            req = proto_ffi.FfiRequest()
+            req.disconnect.room_handle = room_handle.handle
+            req.disconnect.reason = DisconnectReason.CLIENT_INITIATED
+            queue = FfiClient.instance.queue.subscribe()
+            try:
+                resp = FfiClient.instance.request(req)
+                await queue.wait_for(lambda e: e.disconnect.async_id == resp.disconnect.async_id)
+            finally:
+                FfiClient.instance.queue.unsubscribe(queue)
+
+            # close() joins the room's event task before it answers, so every event the
+            # room forwarded is already queued here.
+            while True:
+                try:
+                    event = ffi_queue.get_nowait()
+                except asyncio.QueueEmpty:
+                    break
+                owned.extend(_owned_handles(event, room_handle.handle))
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("failed to tear down a cancelled room connection")
+        finally:
+            for handle in owned:
+                handle.dispose()
+            if room_handle is not None:
+                room_handle.dispose()
+            FfiClient.instance.queue.unsubscribe(ffi_queue)
+
     async def get_rtc_stats(self) -> RtcStats:
         if not self.isconnected():
             raise RuntimeError("the room isn't connected")
@@ -646,14 +767,7 @@ class Room(EventEmitter[EventTypes]):
         req = proto_ffi.FfiRequest()
         req.get_session_stats.room_handle = self._ffi_handle.handle  # type: ignore
 
-        queue = FfiClient.instance.queue.subscribe()
-        try:
-            resp = FfiClient.instance.request(req)
-            cb: proto_ffi.FfiEvent = await queue.wait_for(
-                lambda e: e.get_session_stats.async_id == resp.get_session_stats.async_id
-            )
-        finally:
-            FfiClient.instance.queue.unsubscribe(queue)
+        cb: proto_ffi.FfiEvent = await request_callback(req, "get_session_stats")
 
         if cb.get_session_stats.error:
             raise RuntimeError(cb.get_session_stats.error)
@@ -702,14 +816,7 @@ class Room(EventEmitter[EventTypes]):
         req = proto_ffi.FfiRequest()
         req.simulate_scenario.room_handle = self._ffi_handle.handle
         req.simulate_scenario.scenario = scenario
-        queue = FfiClient.instance.queue.subscribe()
-        try:
-            resp = FfiClient.instance.request(req)
-            cb = await queue.wait_for(
-                lambda e: e.simulate_scenario.async_id == resp.simulate_scenario.async_id
-            )
-        finally:
-            FfiClient.instance.queue.unsubscribe(queue)
+        cb = await request_callback(req, "simulate_scenario")
 
         if cb.simulate_scenario.HasField("error") and cb.simulate_scenario.error:
             raise RuntimeError(f"simulate_scenario failed: {cb.simulate_scenario.error}")
@@ -728,12 +835,7 @@ class Room(EventEmitter[EventTypes]):
         req = proto_ffi.FfiRequest()
         req.disconnect.room_handle = self._ffi_handle.handle  # type: ignore
         req.disconnect.reason = reason
-        queue = FfiClient.instance.queue.subscribe()
-        try:
-            resp = FfiClient.instance.request(req)
-            await queue.wait_for(lambda e: e.disconnect.async_id == resp.disconnect.async_id)
-        finally:
-            FfiClient.instance.queue.unsubscribe(queue)
+        await request_callback(req, "disconnect")
 
         await self._task
         FfiClient.instance.queue.unsubscribe(self._ffi_queue)
@@ -746,6 +848,11 @@ class Room(EventEmitter[EventTypes]):
             self._fail_first_sid(RuntimeError("room disconnected before receiving sid"))
             self.emit("connection_state_changed", self._connection_state)
             self.emit("disconnected", reason)
+
+    def _clear_remote_subscriptions(self) -> None:
+        for participant in self._remote_participants.values():
+            for publication in participant.track_publications.values():
+                publication._subscribed = False
 
     async def _listen_task(self) -> None:
         # listen to incoming room events
@@ -770,6 +877,9 @@ class Room(EventEmitter[EventTypes]):
             # before processing the next one
             self._room_queue.put_nowait(event)
             await self._room_queue.join()
+
+        # The native stream can end without a disconnected event.
+        self._clear_remote_subscriptions()
 
         # Clean up any pending RPC invocation tasks
         await self._drain_rpc_invocation_tasks()
@@ -804,6 +914,8 @@ class Room(EventEmitter[EventTypes]):
             identity = event.participant_disconnected.participant_identity
             rparticipant = self._remote_participants.pop(identity)
             rparticipant._info.disconnect_reason = event.participant_disconnected.disconnect_reason
+            for remote_publication in rparticipant.track_publications.values():
+                remote_publication._subscribed = False
             self.emit("participant_disconnected", rparticipant)
         elif which == "participant_active":
             rp = self._retrieve_remote_participant(event.participant_active.participant_identity)
@@ -902,6 +1014,7 @@ class Room(EventEmitter[EventTypes]):
             if rp is not None:
                 rpub = rp._track_publications.pop(sid, None)
                 if rpub is not None:
+                    rpub._subscribed = False
                     self.emit("track_unpublished", rpub, rp)
                 else:
                     logger.debug("track_unpublished for untracked publication sid %s", sid)
@@ -924,6 +1037,7 @@ class Room(EventEmitter[EventTypes]):
             )
             if subscribed_participant is not None and subscribed is not None:
                 subscribed._subscribed = True
+                subscribed._enabled = True
                 if track_info.kind == TrackKind.KIND_VIDEO:
                     remote_video_track = RemoteVideoTrack(owned_track_info)
                     remote_video_track._set_room(self)
@@ -1151,8 +1265,11 @@ class Room(EventEmitter[EventTypes]):
         elif which == "connection_state_changed":
             connection_state = event.connection_state_changed.state
             self._connection_state = connection_state
+            if connection_state == ConnectionState.CONN_DISCONNECTED:
+                self._clear_remote_subscriptions()
             self.emit("connection_state_changed", connection_state)
         elif which == "disconnected":
+            self._clear_remote_subscriptions()
             self._fail_first_sid(RuntimeError("room disconnected before receiving sid"))
             self.emit("disconnected", event.disconnected.reason)
         elif which == "reconnecting":
