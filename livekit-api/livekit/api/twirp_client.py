@@ -83,11 +83,12 @@ class ServerError(Exception):
         """Server-provided error metadata"""
         return self._metadata
 
-    def __reduce__(self) -> Tuple[Any, Tuple[str, str]]:
+    def __reduce__(self) -> Tuple[Any, Tuple[str, str], Dict[str, Any]]:
         # The default rebuilds from args alone, which lacks the keyword-only status.
         return (
             functools.partial(type(self), status=self._status, metadata=self._metadata),
             (self._code, self._msg),
+            self.__dict__,
         )
 
     def __str__(self) -> str:
