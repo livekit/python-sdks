@@ -1,5 +1,6 @@
 import asyncio
 import functools
+import logging
 import warnings
 from typing import Any, Literal
 from unittest.mock import AsyncMock
@@ -108,6 +109,43 @@ def test_throw() -> None:
     emitter.emit("error")
 
     assert len(calls) == 2
+
+
+def test_type_error_inside_handler_is_logged(caplog: pytest.LogCaptureFixture) -> None:
+    """A TypeError raised by a handler's body is logged like any other exception."""
+    emitter = EventEmitter[str]()
+    calls: list[str] = []
+
+    @emitter.on("update")
+    def first(payload: Any) -> None:
+        payload["user"]["name"]
+
+    @emitter.on("update")
+    def second(payload: Any) -> None:
+        calls.append("second")
+
+    with caplog.at_level(logging.ERROR, logger="livekit"):
+        emitter.emit("update", {"user": None})
+
+    assert calls == ["second"]
+    assert any("failed to emit event update" in r.getMessage() for r in caplog.records)
+    assert any(r.exc_info and r.exc_info[0] is TypeError for r in caplog.records)
+
+
+def test_once_checks_and_trims_arguments() -> None:
+    emitter = EventEmitter[str]()
+    calls: list[tuple[Any, Any]] = []
+
+    @emitter.once("event")
+    def handler(first: Any, second: Any) -> None:
+        calls.append((first, second))
+
+    with pytest.raises(TypeError):
+        emitter.emit("event", 1)
+
+    emitter.emit("event", 1, 2, 3)
+    emitter.emit("event", 1, 2, 3)
+    assert calls == [(1, 2)]
 
 
 def test_on_does_not_warn() -> None:
