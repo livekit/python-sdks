@@ -32,6 +32,7 @@ class SubscribedVideoTrack:
 
 
 _FEC_MODES = {
+    "disabled": rtc.FecProtectionMode.FEC_MODE_DISABLED,
     "adaptive": rtc.FecProtectionMode.FEC_MODE_ADAPTIVE,
     "fixed": rtc.FecProtectionMode.FEC_MODE_FIXED,
     "minimum": rtc.FecProtectionMode.FEC_MODE_MINIMUM,
@@ -41,7 +42,7 @@ _FEC_LEVELS = {
     "medium": rtc.FecProtectionLevel.FEC_LEVEL_MEDIUM,
     "high": rtc.FecProtectionLevel.FEC_LEVEL_HIGH,
 }
-FEC_CHOICES = ["none", "adaptive"] + [
+FEC_CHOICES = ["none", "disabled", "adaptive"] + [
     f"{mode}-{level}" for mode in ("fixed", "minimum") for level in _FEC_LEVELS
 ]
 
@@ -85,7 +86,8 @@ def parse_args() -> argparse.Namespace:
         "--fec",
         choices=FEC_CHOICES,
         default="none",
-        help="FlexFEC protection to request from the server for the subscribed track",
+        help="FlexFEC protection to request from the server for the subscribed track; "
+        "'none' keeps the room default (adaptive)",
     )
     return parser.parse_args()
 

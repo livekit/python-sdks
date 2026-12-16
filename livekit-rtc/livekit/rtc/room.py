@@ -132,6 +132,11 @@ class RoomOptions:
     """Use a single peer connection for both publish and subscribe. When None, uses the default (true)."""
     data_stream: DataStreamOptions | None = None
     """Options for incoming data streams. When None, uses the FFI defaults."""
+    flex_fec: bool = True
+    """Negotiate FlexFEC for video. When enabled, published video tracks without simulcast send
+    `TrackPublishOptions.fec` (adaptive by default) and subscribed video tracks request adaptive
+    repairs until changed per track with `set_fec_protection`. When disabled, FlexFEC is not
+    negotiated in either direction and per-track FEC settings have no effect."""
 
 
 @dataclass
@@ -508,6 +513,8 @@ class Room(EventEmitter[EventTypes]):
 
         if options.single_peer_connection is not None:
             req.connect.options.single_peer_connection = options.single_peer_connection
+
+        req.connect.options.flex_fec = options.flex_fec
 
         if options.e2ee:
             warnings.warn(

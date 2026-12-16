@@ -97,6 +97,46 @@ class LocalTrackPublication(TrackPublication):
     async def wait_for_subscription(self) -> None:
         await asyncio.shield(self._first_subscription)
 
+    def set_fec_protection(self, protection: proto_room.FecProtection) -> None:
+        """Change the FlexFEC protection this published video track sends.
+
+        Published video tracks without simulcast send adaptive protection by
+        default (see `TrackPublishOptions.fec`). Use `FEC_MODE_FIXED` or
+        `FEC_MODE_MINIMUM` with a level, `FEC_MODE_ADAPTIVE` to follow packet
+        loss, or `FEC_MODE_DISABLED` to stop sending repair packets. The
+        setting changes without renegotiation and is kept when the track is
+        republished after a full reconnect. It has no effect on simulcast
+        tracks, or when the room disables FlexFEC (`RoomOptions.flex_fec`).
+
+        Example:
+            >>> publication.set_fec_protection(
+            ...     rtc.FecProtection(
+            ...         mode=rtc.FecProtectionMode.FEC_MODE_FIXED,
+            ...         level=rtc.FecProtectionLevel.FEC_LEVEL_HIGH,
+            ...     )
+            ... )
+
+        Raises:
+            ValueError: if the publication is not a video track.
+            RuntimeError: if the new protection could not be applied to the
+                sender.
+        """
+        if self.kind != proto_track.TrackKind.KIND_VIDEO:
+            raise ValueError(
+                f"set_fec_protection is only supported on video publications (sid={self.sid})"
+            )
+        req = proto_ffi.FfiRequest()
+        req.set_local_track_publication_fec_protection.track_publication_handle = (
+            self._ffi_handle.handle
+        )
+        req.set_local_track_publication_fec_protection.protection.CopyFrom(protection)
+        resp = FfiClient.instance.request(req)
+        if resp.set_local_track_publication_fec_protection.HasField("error"):
+            raise RuntimeError(
+                f"failed to set FEC protection (sid={self.sid}): "
+                f"{resp.set_local_track_publication_fec_protection.error}"
+            )
+
     def __repr__(self) -> str:
         return f"rtc.LocalTrackPublication(sid={self.sid}, name={self.name}, kind={self.kind}, source={self.source})"
 
@@ -145,12 +185,15 @@ class RemoteTrackPublication(TrackPublication):
     def set_fec_protection(self, protection: proto_room.FecProtection) -> None:
         """Request FlexFEC repair packets from the server for this video track.
 
-        Use `FEC_MODE_FIXED` or `FEC_MODE_MINIMUM` with a level (`FEC_LEVEL_LOW`,
-        `FEC_LEVEL_MEDIUM` or `FEC_LEVEL_HIGH`, about 15/25/35% overhead),
-        `FEC_MODE_ADAPTIVE` to follow packet loss, or `FEC_MODE_DISABLED` to
-        stop. The setting changes without renegotiation and is kept across
-        resubscriptions. It only takes effect when downstream FlexFEC is
-        enabled on the server.
+        With `RoomOptions.flex_fec` enabled, the default, every subscribed
+        video track requests adaptive repairs until this changes it; when
+        disabled, the request is ignored. Use `FEC_MODE_FIXED` or
+        `FEC_MODE_MINIMUM` with a level (`FEC_LEVEL_LOW`, `FEC_LEVEL_MEDIUM` or
+        `FEC_LEVEL_HIGH`, about 15/25/35% overhead), `FEC_MODE_ADAPTIVE` to
+        follow packet loss, or `FEC_MODE_DISABLED` to stop. The setting changes
+        without renegotiation and is kept across resubscriptions and full
+        reconnects. It only takes effect when downstream FlexFEC is enabled on
+        the server.
 
         Example:
             >>> publication.set_fec_protection(

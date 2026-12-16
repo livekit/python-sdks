@@ -24,6 +24,15 @@ from livekit.rtc._proto import handle_pb2 as proto_handle
 from livekit.rtc._proto import track_pb2 as proto_track
 
 
+def _local_publication(kind: proto_track.TrackKind.ValueType) -> rtc.LocalTrackPublication:
+    return rtc.LocalTrackPublication(
+        proto_track.OwnedTrackPublication(
+            handle=proto_handle.FfiOwnedHandle(id=INVALID_HANDLE),
+            info=proto_track.TrackPublicationInfo(sid="TR_LOCAL", kind=kind),
+        )
+    )
+
+
 def _remote_publication(kind: proto_track.TrackKind.ValueType) -> rtc.RemoteTrackPublication:
     return rtc.RemoteTrackPublication(
         proto_track.OwnedTrackPublication(
@@ -34,12 +43,37 @@ def _remote_publication(kind: proto_track.TrackKind.ValueType) -> rtc.RemoteTrac
 
 
 class _MockFfiClient:
+    def __init__(self, response: proto_ffi.FfiResponse | None = None) -> None:
+        self.requests: list[proto_ffi.FfiRequest] = []
+        self._response = response or proto_ffi.FfiResponse()
+
+    def request(self, req: proto_ffi.FfiRequest) -> proto_ffi.FfiResponse:
+        self.requests.append(req)
+        return self._response
+
+
+class _StopConnect(Exception):
+    pass
+
+
+class _MockQueue:
+    def subscribe(self, *args: object, **kwargs: object) -> object:
+        return object()
+
+    def unsubscribe(self, queue: object) -> None:
+        pass
+
+
+class _ConnectCapturingFfiClient:
+    """Captures the connect request, then aborts the connection attempt."""
+
     def __init__(self) -> None:
+        self.queue = _MockQueue()
         self.requests: list[proto_ffi.FfiRequest] = []
 
     def request(self, req: proto_ffi.FfiRequest) -> proto_ffi.FfiResponse:
         self.requests.append(req)
-        return proto_ffi.FfiResponse()
+        raise _StopConnect
 
 
 @pytest.mark.parametrize(
@@ -93,3 +127,77 @@ def test_publish_options_carry_fec() -> None:
     )
     assert options.HasField("fec")
     assert options.fec.level == rtc.FecProtectionLevel.FEC_LEVEL_MEDIUM
+
+
+def test_room_options_enable_flex_fec_by_default() -> None:
+    assert rtc.RoomOptions().flex_fec is True
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("flex_fec", [True, False])
+async def test_connect_forwards_flex_fec(monkeypatch: pytest.MonkeyPatch, flex_fec: bool) -> None:
+    client = _ConnectCapturingFfiClient()
+    monkeypatch.setattr(_ffi_client.FfiClient, "_instance", client)
+    room = rtc.Room()
+
+    with pytest.raises(_StopConnect):
+        await room.connect("ws://localhost:7880", "token", rtc.RoomOptions(flex_fec=flex_fec))
+
+    assert len(client.requests) == 1
+    options = client.requests[0].connect.options
+    assert options.HasField("flex_fec")
+    assert options.flex_fec is flex_fec
+
+
+@pytest.mark.parametrize(
+    ("mode", "level"),
+    [
+        (rtc.FecProtectionMode.FEC_MODE_DISABLED, None),
+        (rtc.FecProtectionMode.FEC_MODE_ADAPTIVE, None),
+        (rtc.FecProtectionMode.FEC_MODE_FIXED, rtc.FecProtectionLevel.FEC_LEVEL_HIGH),
+        (rtc.FecProtectionMode.FEC_MODE_MINIMUM, rtc.FecProtectionLevel.FEC_LEVEL_LOW),
+    ],
+)
+def test_local_set_fec_protection_sends_request(
+    monkeypatch: pytest.MonkeyPatch,
+    mode: rtc.FecProtectionMode.ValueType,
+    level: rtc.FecProtectionLevel.ValueType | None,
+) -> None:
+    client = _MockFfiClient()
+    monkeypatch.setattr(_ffi_client.FfiClient, "_instance", client)
+    publication = _local_publication(proto_track.TrackKind.KIND_VIDEO)
+
+    protection = rtc.FecProtection(mode=mode)
+    if level is not None:
+        protection.level = level
+    publication.set_fec_protection(protection)
+
+    assert len(client.requests) == 1
+    req = client.requests[0].set_local_track_publication_fec_protection
+    assert req.track_publication_handle == INVALID_HANDLE
+    assert req.protection == protection
+
+
+def test_local_set_fec_protection_raises_on_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    response = proto_ffi.FfiResponse()
+    response.set_local_track_publication_fec_protection.error = "set_parameters failed"
+    client = _MockFfiClient(response)
+    monkeypatch.setattr(_ffi_client.FfiClient, "_instance", client)
+    publication = _local_publication(proto_track.TrackKind.KIND_VIDEO)
+
+    with pytest.raises(RuntimeError, match="set_parameters failed"):
+        publication.set_fec_protection(
+            rtc.FecProtection(mode=rtc.FecProtectionMode.FEC_MODE_DISABLED)
+        )
+
+
+def test_local_set_fec_protection_rejects_audio(monkeypatch: pytest.MonkeyPatch) -> None:
+    client = _MockFfiClient()
+    monkeypatch.setattr(_ffi_client.FfiClient, "_instance", client)
+    publication = _local_publication(proto_track.TrackKind.KIND_AUDIO)
+
+    with pytest.raises(ValueError):
+        publication.set_fec_protection(
+            rtc.FecProtection(mode=rtc.FecProtectionMode.FEC_MODE_ADAPTIVE)
+        )
+    assert client.requests == []
