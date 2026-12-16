@@ -149,6 +149,7 @@ async def test_connect_forwards_flex_fec(monkeypatch: pytest.MonkeyPatch, flex_f
     assert options.flex_fec is flex_fec
 
 
+# LocalTrackPublication creates an asyncio.Future, so these tests run inside an event loop.
 @pytest.mark.parametrize(
     ("mode", "level"),
     [
@@ -158,7 +159,7 @@ async def test_connect_forwards_flex_fec(monkeypatch: pytest.MonkeyPatch, flex_f
         (rtc.FecProtectionMode.FEC_MODE_MINIMUM, rtc.FecProtectionLevel.FEC_LEVEL_LOW),
     ],
 )
-def test_local_set_fec_protection_sends_request(
+async def test_local_set_fec_protection_sends_request(
     monkeypatch: pytest.MonkeyPatch,
     mode: rtc.FecProtectionMode.ValueType,
     level: rtc.FecProtectionLevel.ValueType | None,
@@ -178,7 +179,7 @@ def test_local_set_fec_protection_sends_request(
     assert req.protection == protection
 
 
-def test_local_set_fec_protection_raises_on_error(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_local_set_fec_protection_raises_on_error(monkeypatch: pytest.MonkeyPatch) -> None:
     response = proto_ffi.FfiResponse()
     response.set_local_track_publication_fec_protection.error = "set_parameters failed"
     client = _MockFfiClient(response)
@@ -191,7 +192,7 @@ def test_local_set_fec_protection_raises_on_error(monkeypatch: pytest.MonkeyPatc
         )
 
 
-def test_local_set_fec_protection_rejects_audio(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_local_set_fec_protection_rejects_audio(monkeypatch: pytest.MonkeyPatch) -> None:
     client = _MockFfiClient()
     monkeypatch.setattr(_ffi_client.FfiClient, "_instance", client)
     publication = _local_publication(proto_track.TrackKind.KIND_AUDIO)
