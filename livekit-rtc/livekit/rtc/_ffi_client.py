@@ -315,7 +315,11 @@ class FfiClient:
         handle = self._ffi_lib.livekit_ffi_request(
             data, proto_len, ctypes.byref(resp_ptr), ctypes.byref(resp_len)
         )
-        assert handle != INVALID_HANDLE
+        if handle == INVALID_HANDLE:
+            # the native side logs the reason (livekit_ffi target); an assert would carry no
+            # message, and under -O it would let an empty response through to callers waiting
+            # on its async_id
+            raise RuntimeError(f"FFI request {req.WhichOneof('message')!r} failed")
 
         resp_data = ctypes.string_at(resp_ptr, resp_len.value)
         resp = proto_ffi.FfiResponse()
