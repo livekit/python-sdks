@@ -84,3 +84,24 @@ def test_combine_audio_frames_docstring_example() -> None:
     assert combined_frame.sample_rate == 48000
     assert combined_frame.num_channels == 1
     assert combined_frame.samples_per_channel == 2
+
+
+def test_combine_audio_frames_uneven_stereo_with_padding() -> None:
+    first = rtc.AudioFrame(array.array("h", [-1, 2, 3, -4, 99, 99]).tobytes(), 48000, 2, 2)
+    empty = rtc.AudioFrame.create(48000, 2, 0)
+    last = rtc.AudioFrame(array.array("h", [5, -6]).tobytes(), 48000, 2, 1)
+
+    combined = rtc.combine_audio_frames([first, empty, last])
+
+    assert combined.samples_per_channel == 3
+    assert list(combined.data) == [-1, 2, 3, -4, 5, -6]
+
+
+def test_combine_audio_frames_rejects_shortened_buffer() -> None:
+    data = bytearray(array.array("h", [1, 2, 3, 4]).tobytes())
+    first = rtc.AudioFrame(data, 48000, 2, 2)
+    last = rtc.AudioFrame(array.array("h", [5, 6]).tobytes(), 48000, 2, 1)
+    del data[-2:]  # Drop one sample after construction, not a whole stereo pair.
+
+    with pytest.raises(ValueError, match="data length"):
+        rtc.combine_audio_frames([first, last])

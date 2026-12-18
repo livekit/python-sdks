@@ -28,6 +28,7 @@ def combine_audio_frames(buffer: AudioFrame | list[AudioFrame]) -> AudioFrame:
         ValueError: If the buffer is empty.
         ValueError: If frames have differing sample rates.
         ValueError: If frames have differing numbers of channels.
+        ValueError: If a frame's buffer no longer holds all its declared samples.
 
     Example:
         >>> frame1 = rtc.AudioFrame(
@@ -55,7 +56,6 @@ def combine_audio_frames(buffer: AudioFrame | list[AudioFrame]) -> AudioFrame:
     sample_rate = buffer[0].sample_rate
     num_channels = buffer[0].num_channels
 
-    total_data_length = 0
     total_samples_per_channel = 0
 
     for frame in buffer:
@@ -69,15 +69,21 @@ def combine_audio_frames(buffer: AudioFrame | list[AudioFrame]) -> AudioFrame:
                 f"Channel count mismatch: expected {num_channels}, got {frame.num_channels}"
             )
 
-        total_data_length += frame.data.nbytes
         total_samples_per_channel += frame.samples_per_channel
 
-    data = bytearray(total_data_length)
+    data = bytearray(total_samples_per_channel * num_channels * 2)
+    samples = memoryview(data).cast("h")
     offset = 0
     for frame in buffer:
-        frame_data = frame.data.cast("b")
-        data[offset : offset + len(frame_data)] = frame_data
+        frame_data = frame.data
+        samples[offset : offset + len(frame_data)] = frame_data
         offset += len(frame_data)
+
+    # A caller can shrink a frame's backing bytearray after construction.
+    if offset != len(samples):
+        raise ValueError(
+            "data length must be >= num_channels * samples_per_channel * sizeof(int16)"
+        )
 
     return AudioFrame(
         data=data,
