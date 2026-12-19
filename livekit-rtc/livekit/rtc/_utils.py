@@ -53,7 +53,11 @@ def _ensure_compatible_buffer(
     if isinstance(data, memoryview):
         if not data.contiguous:
             raise ValueError("memoryview must be contiguous")
-        if data.nbytes != len(data.obj):  # type: ignore[arg-type]
+        if data.obj is None:
+            return bytearray(data) if not data.readonly else bytes(data)
+        with memoryview(data.obj) as owner:
+            owner_nbytes = owner.nbytes
+        if data.nbytes != owner_nbytes:
             return bytearray(data) if not data.readonly else bytes(data)
         if data.readonly and not isinstance(data.obj, (bytes, bytearray)):
             return bytes(data)
