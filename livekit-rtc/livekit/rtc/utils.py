@@ -7,6 +7,8 @@ from .audio_frame import AudioFrame
 
 __all__ = ["combine_audio_frames", "sine_wave_generator"]
 
+_SHORT_FRAME_ERROR = "data length must be >= num_channels * samples_per_channel * sizeof(int16)"
+
 
 def combine_audio_frames(buffer: AudioFrame | list[AudioFrame]) -> AudioFrame:
     """
@@ -75,15 +77,17 @@ def combine_audio_frames(buffer: AudioFrame | list[AudioFrame]) -> AudioFrame:
     samples = memoryview(data).cast("h")
     offset = 0
     for frame in buffer:
-        frame_data = frame.data
+        try:
+            frame_data = frame.data
+        except TypeError as exc:
+            # An odd-length shortened buffer cannot be viewed as int16 samples.
+            raise ValueError(_SHORT_FRAME_ERROR) from exc
         samples[offset : offset + len(frame_data)] = frame_data
         offset += len(frame_data)
 
     # A caller can shrink a frame's backing bytearray after construction.
     if offset != len(samples):
-        raise ValueError(
-            "data length must be >= num_channels * samples_per_channel * sizeof(int16)"
-        )
+        raise ValueError(_SHORT_FRAME_ERROR)
 
     return AudioFrame(
         data=data,
