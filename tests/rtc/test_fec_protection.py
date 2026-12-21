@@ -14,9 +14,12 @@
 
 from __future__ import annotations
 
+import os
+import uuid
+
 import pytest
 
-from livekit import rtc
+from livekit import api, rtc
 from livekit.rtc import _ffi_client
 from livekit.rtc._ffi_client import INVALID_HANDLE
 from livekit.rtc._proto import ffi_pb2 as proto_ffi
@@ -202,3 +205,75 @@ async def test_local_set_fec_protection_rejects_audio(monkeypatch: pytest.Monkey
             rtc.FecProtection(mode=rtc.FecProtectionMode.FEC_MODE_ADAPTIVE)
         )
     assert client.requests == []
+
+
+def _native_lib_missing() -> bool:
+    try:
+        _ffi_client.get_ffi_lib()
+    except Exception:
+        return True
+    return False
+
+
+def _credentials_missing() -> bool:
+    return not all(os.getenv(v) for v in ("LIVEKIT_URL", "LIVEKIT_API_KEY", "LIVEKIT_API_SECRET"))
+
+
+skip_without_native_lib = pytest.mark.skipif(
+    _native_lib_missing(),
+    reason="native livekit-ffi library not found (set LIVEKIT_LIB_PATH to run)",
+)
+skip_without_credentials = pytest.mark.skipif(
+    _credentials_missing(),
+    reason="LIVEKIT_URL, LIVEKIT_API_KEY and LIVEKIT_API_SECRET are required",
+)
+
+
+# Smoke tests against the real native library: no mock client, no server.
+# An unknown track handle must come back as an FFI error, which the setter
+# reports as RuntimeError. An FFI that cannot decode the request would return
+# an empty response, and the setter would not raise at all.
+@pytest.mark.parametrize(
+    ("mode", "level"),
+    [
+        (rtc.FecProtectionMode.FEC_MODE_DISABLED, None),
+        (rtc.FecProtectionMode.FEC_MODE_ADAPTIVE, None),
+        (rtc.FecProtectionMode.FEC_MODE_FIXED, rtc.FecProtectionLevel.FEC_LEVEL_HIGH),
+        (rtc.FecProtectionMode.FEC_MODE_MINIMUM, rtc.FecProtectionLevel.FEC_LEVEL_LOW),
+    ],
+)
+@skip_without_native_lib
+async def test_native_local_set_fec_protection_is_decoded(
+    mode: rtc.FecProtectionMode.ValueType,
+    level: rtc.FecProtectionLevel.ValueType | None,
+) -> None:
+    publication = _local_publication(proto_track.TrackKind.KIND_VIDEO)
+
+    protection = rtc.FecProtection(mode=mode)
+    if level is not None:
+        protection.level = level
+    with pytest.raises(RuntimeError, match="failed to set FEC protection"):
+        publication.set_fec_protection(protection)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("flex_fec", [True, False])
+@skip_without_native_lib
+@skip_without_credentials
+async def test_native_connect_accepts_flex_fec(flex_fec: bool) -> None:
+    url = os.environ["LIVEKIT_URL"]
+    room_name = f"fec-flex-{uuid.uuid4().hex[:8]}"
+    token = (
+        api.AccessToken()
+        .with_identity("fec-test")
+        .with_name("fec-test")
+        .with_grants(api.VideoGrants(room_join=True, room=room_name))
+        .to_jwt()
+    )
+
+    room = rtc.Room()
+    await room.connect(url, token, rtc.RoomOptions(flex_fec=flex_fec))
+    try:
+        assert room.isconnected()
+    finally:
+        await room.disconnect()
