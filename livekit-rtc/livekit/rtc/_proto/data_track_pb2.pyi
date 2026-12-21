@@ -476,6 +476,42 @@ class LocalDataTrackIsPublishedResponse(google.protobuf.message.Message):
 global___LocalDataTrackIsPublishedResponse = LocalDataTrackIsPublishedResponse
 
 @typing.final
+class LocalDataTrackHasSubscribersRequest(google.protobuf.message.Message):
+    """Checks if the track may have subscribers. False once the SFU has reported that no
+    participant subscribes to the track (data track dynacast): pushed frames are then dropped.
+    """
+
+    DESCRIPTOR: google.protobuf.descriptor.Descriptor
+
+    TRACK_HANDLE_FIELD_NUMBER: builtins.int
+    track_handle: builtins.int
+    def __init__(
+        self,
+        *,
+        track_handle: builtins.int | None = ...,
+    ) -> None: ...
+    def HasField(self, field_name: typing.Literal["track_handle", b"track_handle"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing.Literal["track_handle", b"track_handle"]) -> None: ...
+
+global___LocalDataTrackHasSubscribersRequest = LocalDataTrackHasSubscribersRequest
+
+@typing.final
+class LocalDataTrackHasSubscribersResponse(google.protobuf.message.Message):
+    DESCRIPTOR: google.protobuf.descriptor.Descriptor
+
+    HAS_SUBSCRIBERS_FIELD_NUMBER: builtins.int
+    has_subscribers: builtins.bool
+    def __init__(
+        self,
+        *,
+        has_subscribers: builtins.bool | None = ...,
+    ) -> None: ...
+    def HasField(self, field_name: typing.Literal["has_subscribers", b"has_subscribers"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing.Literal["has_subscribers", b"has_subscribers"]) -> None: ...
+
+global___LocalDataTrackHasSubscribersResponse = LocalDataTrackHasSubscribersResponse
+
+@typing.final
 class LocalDataTrackUnpublishRequest(google.protobuf.message.Message):
     """Unpublishes the track."""
 

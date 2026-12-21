@@ -1443,7 +1443,9 @@ class TrackPublishOptions(google.protobuf.message.Message):
     def frame_metadata_features(self) -> google.protobuf.internal.containers.RepeatedScalarFieldContainer[track_pb2.FrameMetadataFeature.ValueType]: ...
     @property
     def fec(self) -> global___FecProtection:
-        """Proactive FlexFEC protection for a video track. Defaults to disabled."""
+        """Proactive FlexFEC protection for a video track. Defaults to adaptive.
+        Ignored when the room disables FlexFEC, see RoomOptions.flex_fec.
+        """
 
     def __init__(
         self,
@@ -1584,6 +1586,7 @@ class RoomOptions(google.protobuf.message.Message):
     CONNECT_TIMEOUT_MS_FIELD_NUMBER: builtins.int
     DATA_STREAM_FIELD_NUMBER: builtins.int
     OTHER_SDKS_FIELD_NUMBER: builtins.int
+    FLEX_FEC_FIELD_NUMBER: builtins.int
     auto_subscribe: builtins.bool
     adaptive_stream: builtins.bool
     dynacast: builtins.bool
@@ -1595,6 +1598,11 @@ class RoomOptions(google.protobuf.message.Message):
     other_sdks: builtins.str
     """Comma separated list of additional LiveKit SDKs layered on top of this one, with versions,
     e.g. "components-js:1.2.3,track-processors-js:1.2.3". Forwarded to ClientInfo.other_sdks.
+    """
+    flex_fec: builtins.bool
+    """Negotiate FlexFEC for video (default: true). When enabled, published video tracks without
+    simulcast use TrackPublishOptions.fec and subscribed video tracks request adaptive repairs
+    until changed per track. When disabled, flexfec-03 is not negotiated in either direction.
     """
     @property
     def e2ee(self) -> e2ee_pb2.E2eeOptions: ...
@@ -1622,9 +1630,10 @@ class RoomOptions(google.protobuf.message.Message):
         connect_timeout_ms: builtins.int | None = ...,
         data_stream: global___RoomDataStreamOptions | None = ...,
         other_sdks: builtins.str | None = ...,
+        flex_fec: builtins.bool | None = ...,
     ) -> None: ...
-    def HasField(self, field_name: typing.Literal["adaptive_stream", b"adaptive_stream", "auto_subscribe", b"auto_subscribe", "connect_timeout_ms", b"connect_timeout_ms", "data_stream", b"data_stream", "dynacast", b"dynacast", "e2ee", b"e2ee", "encryption", b"encryption", "join_retries", b"join_retries", "other_sdks", b"other_sdks", "rtc_config", b"rtc_config", "single_peer_connection", b"single_peer_connection"]) -> builtins.bool: ...
-    def ClearField(self, field_name: typing.Literal["adaptive_stream", b"adaptive_stream", "auto_subscribe", b"auto_subscribe", "connect_timeout_ms", b"connect_timeout_ms", "data_stream", b"data_stream", "dynacast", b"dynacast", "e2ee", b"e2ee", "encryption", b"encryption", "join_retries", b"join_retries", "other_sdks", b"other_sdks", "rtc_config", b"rtc_config", "single_peer_connection", b"single_peer_connection"]) -> None: ...
+    def HasField(self, field_name: typing.Literal["adaptive_stream", b"adaptive_stream", "auto_subscribe", b"auto_subscribe", "connect_timeout_ms", b"connect_timeout_ms", "data_stream", b"data_stream", "dynacast", b"dynacast", "e2ee", b"e2ee", "encryption", b"encryption", "flex_fec", b"flex_fec", "join_retries", b"join_retries", "other_sdks", b"other_sdks", "rtc_config", b"rtc_config", "single_peer_connection", b"single_peer_connection"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing.Literal["adaptive_stream", b"adaptive_stream", "auto_subscribe", b"auto_subscribe", "connect_timeout_ms", b"connect_timeout_ms", "data_stream", b"data_stream", "dynacast", b"dynacast", "e2ee", b"e2ee", "encryption", b"encryption", "flex_fec", b"flex_fec", "join_retries", b"join_retries", "other_sdks", b"other_sdks", "rtc_config", b"rtc_config", "single_peer_connection", b"single_peer_connection"]) -> None: ...
 
 global___RoomOptions = RoomOptions
 
