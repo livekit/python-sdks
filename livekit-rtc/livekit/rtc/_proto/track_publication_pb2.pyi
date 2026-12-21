@@ -178,3 +178,44 @@ class SetRemoteTrackPublicationFecProtectionResponse(google.protobuf.message.Mes
     ) -> None: ...
 
 global___SetRemoteTrackPublicationFecProtectionResponse = SetRemoteTrackPublicationFecProtectionResponse
+
+@typing.final
+class SetLocalTrackPublicationFecProtectionRequest(google.protobuf.message.Message):
+    """Change the FlexFEC protection a published video track sends, without renegotiation.
+    The protection is kept for republishing after a full reconnect. It has no effect on audio or
+    simulcast tracks, or when the room disables FlexFEC (RoomOptions.flex_fec).
+    """
+
+    DESCRIPTOR: google.protobuf.descriptor.Descriptor
+
+    TRACK_PUBLICATION_HANDLE_FIELD_NUMBER: builtins.int
+    PROTECTION_FIELD_NUMBER: builtins.int
+    track_publication_handle: builtins.int
+    @property
+    def protection(self) -> room_pb2.FecProtection: ...
+    def __init__(
+        self,
+        *,
+        track_publication_handle: builtins.int | None = ...,
+        protection: room_pb2.FecProtection | None = ...,
+    ) -> None: ...
+    def HasField(self, field_name: typing.Literal["protection", b"protection", "track_publication_handle", b"track_publication_handle"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing.Literal["protection", b"protection", "track_publication_handle", b"track_publication_handle"]) -> None: ...
+
+global___SetLocalTrackPublicationFecProtectionRequest = SetLocalTrackPublicationFecProtectionRequest
+
+@typing.final
+class SetLocalTrackPublicationFecProtectionResponse(google.protobuf.message.Message):
+    DESCRIPTOR: google.protobuf.descriptor.Descriptor
+
+    ERROR_FIELD_NUMBER: builtins.int
+    error: builtins.str
+    def __init__(
+        self,
+        *,
+        error: builtins.str | None = ...,
+    ) -> None: ...
+    def HasField(self, field_name: typing.Literal["error", b"error"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing.Literal["error", b"error"]) -> None: ...
+
+global___SetLocalTrackPublicationFecProtectionResponse = SetLocalTrackPublicationFecProtectionResponse
