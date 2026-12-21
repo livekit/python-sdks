@@ -312,7 +312,14 @@ class FfiClient:
         handle = self._ffi_lib.livekit_ffi_request(
             data, proto_len, ctypes.byref(resp_ptr), ctypes.byref(resp_len)
         )
-        assert handle != INVALID_HANDLE
+        if handle == INVALID_HANDLE:
+            # The FFI returns an invalid handle when it cannot decode the request or
+            # when the request handler fails (e.g. an unknown handle); the cause is
+            # logged by the native library.
+            raise RuntimeError(
+                f"FFI request failed: {req.WhichOneof('message')} "
+                "(see the livekit logs for details)"
+            )
 
         resp_data = ctypes.string_at(resp_ptr, resp_len.value)
         resp = proto_ffi.FfiResponse()

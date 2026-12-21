@@ -230,9 +230,11 @@ skip_without_credentials = pytest.mark.skipif(
 
 
 # Smoke tests against the real native library: no mock client, no server.
-# An unknown track handle must come back as an FFI error, which the setter
-# reports as RuntimeError. An FFI that cannot decode the request would return
-# an empty response, and the setter would not raise at all.
+# The FFI answers a request it cannot decode, or whose handler fails (here: an
+# unknown track handle), with an invalid handle, which the client reports as
+# RuntimeError. This cannot tell the two causes apart; it checks that the native
+# library knows the request. A library that silently ignored it would return a
+# valid empty response, and the setter would not raise at all.
 @pytest.mark.parametrize(
     ("mode", "level"),
     [
@@ -252,7 +254,7 @@ async def test_native_local_set_fec_protection_is_decoded(
     protection = rtc.FecProtection(mode=mode)
     if level is not None:
         protection.level = level
-    with pytest.raises(RuntimeError, match="failed to set FEC protection"):
+    with pytest.raises(RuntimeError, match="FFI request failed: set_local_track_publication"):
         publication.set_fec_protection(protection)
 
 
