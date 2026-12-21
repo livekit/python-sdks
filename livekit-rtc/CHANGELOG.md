@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.5.0
+
+### Minor Changes
+
+- Update livekit-ffi to add FlexFEC support: `RoomOptions.flex_fec`, on by default, negotiates FlexFEC so published video tracks without simulcast send adaptive protection and subscribed video tracks request adaptive repairs, `LocalTrackPublication.set_fec_protection` and `RemoteTrackPublication.set_fec_protection` change a track's protection without renegotiation, and `TrackPublishOptions.fec` sets the protection a published video track starts with. - [#975](https://github.com/livekit/python-sdks/pull/975) ([@cloudwebrtc](https://github.com/cloudwebrtc))
+
+### Patch Changes
+
+- Bump livekit-ffi to v0.20.0. - [#1007](https://github.com/livekit/python-sdks/pull/1007) ([@github-actions[bot]](https://github.com/github-actions[bot]))
+
 ## 1.4.0
 
 ### Minor Changes
