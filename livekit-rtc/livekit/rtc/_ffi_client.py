@@ -27,7 +27,7 @@ import platform
 import atexit
 import threading
 import weakref
-from typing import Callable, Generic, List, Optional, TypeVar
+from typing import Callable, Generic, List, Optional, Set, TypeVar
 
 from ._proto import ffi_pb2 as proto_ffi
 from ._utils import Queue, classproperty
@@ -330,6 +330,7 @@ async def request_callback(
     response_field: Optional[str] = None,
     *,
     on_async_id: Optional[Callable[[int], None]] = None,
+    discard: Optional[Callable[[proto_ffi.FfiEvent], None]] = None,
 ) -> proto_ffi.FfiEvent:
     """Issues ``req`` and waits for the callback event that answers it.
 
@@ -355,6 +356,13 @@ async def request_callback(
             returns, before the first ``await``. A caller that can be cancelled while
             waiting uses it to keep the id, since the callback of a cancelled wait is
             otherwise unreachable and the request itself cannot be aborted.
+        discard: For requests whose callback hands the client an owned handle. A request
+            cannot be aborted once it is sent, so when the wait is cancelled the native
+            operation still completes and its handle would never be dropped. With this
+            set, the subscription outlives the cancelled wait: a background task takes
+            the callback when it arrives and passes it to ``discard``, which releases
+            what it carries. It is not called when the wait is not cancelled, or when the
+            cancellation comes before the request was issued.
 
     Returns:
         The callback event.
@@ -371,14 +379,49 @@ async def request_callback(
 
     ffi = FfiClient.instance
     queue = ffi.queue.subscribe(filter_fn=accept)
+    handed_over = False
     try:
         async_id = getattr(ffi.request(req), response_field).async_id
         pending[0] = async_id
         if on_async_id is not None:
             on_async_id(async_id)
-        callback: proto_ffi.FfiEvent = await queue.wait_for(
-            lambda e: getattr(e, callback_field).async_id == async_id
-        )
+        try:
+            callback: proto_ffi.FfiEvent = await queue.wait_for(
+                lambda e: getattr(e, callback_field).async_id == async_id
+            )
+        except asyncio.CancelledError:
+            if discard is not None:
+                task = asyncio.get_running_loop().create_task(
+                    _discard_callback(ffi, queue, async_id, callback_field, discard)
+                )
+                _discard_tasks.add(task)
+                task.add_done_callback(_discard_tasks.discard)
+                handed_over = True
+            raise
         return callback
+    finally:
+        if not handed_over:
+            ffi.queue.unsubscribe(queue)
+
+
+# Strong references: the loop only holds tasks weakly.
+_discard_tasks: Set["asyncio.Task[None]"] = set()
+
+
+async def _discard_callback(
+    ffi: "FfiClient",
+    queue: Queue[proto_ffi.FfiEvent],
+    async_id: int,
+    callback_field: str,
+    discard: Callable[[proto_ffi.FfiEvent], None],
+) -> None:
+    """Waits for the callback of a request whose caller stopped waiting and discards it."""
+    try:
+        callback = await queue.wait_for(lambda e: getattr(e, callback_field).async_id == async_id)
+        discard(callback)
+    except asyncio.CancelledError:
+        raise
+    except Exception:
+        logger.exception("failed to release the result of a cancelled %s request", callback_field)
     finally:
         ffi.queue.unsubscribe(queue)
