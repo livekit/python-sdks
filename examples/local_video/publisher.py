@@ -27,6 +27,33 @@ class FrameFormat(str, Enum):
     I420 = "i420"
 
 
+_FEC_MODES = {
+    "disabled": rtc.FecProtectionMode.FEC_MODE_DISABLED,
+    "adaptive": rtc.FecProtectionMode.FEC_MODE_ADAPTIVE,
+    "fixed": rtc.FecProtectionMode.FEC_MODE_FIXED,
+    "minimum": rtc.FecProtectionMode.FEC_MODE_MINIMUM,
+}
+_FEC_LEVELS = {
+    "low": rtc.FecProtectionLevel.FEC_LEVEL_LOW,
+    "medium": rtc.FecProtectionLevel.FEC_LEVEL_MEDIUM,
+    "high": rtc.FecProtectionLevel.FEC_LEVEL_HIGH,
+}
+FEC_CHOICES = ["none", "disabled", "adaptive"] + [
+    f"{mode}-{level}" for mode in ("fixed", "minimum") for level in _FEC_LEVELS
+]
+
+
+def _fec_protection(choice: str) -> rtc.FecProtection | None:
+    """Map a --fec choice such as 'fixed-high' to an rtc.FecProtection."""
+    if choice == "none":
+        return None
+    mode, _, level = choice.partition("-")
+    protection = rtc.FecProtection(mode=_FEC_MODES[mode])
+    if level:
+        protection.level = _FEC_LEVELS[level]
+    return protection
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Publish a local camera track with optional frame metadata.",
@@ -60,6 +87,13 @@ def parse_args() -> argparse.Namespace:
         default=FrameFormat.I420,
         choices=list(FrameFormat),
         help="Frame format: 'i420' (default, efficient) or 'rgba' (original behavior)",
+    )
+    parser.add_argument(
+        "--fec",
+        choices=FEC_CHOICES,
+        default="none",
+        help="FlexFEC protection sent with the track; any value but 'none' disables "
+        "simulcast, since simulcast tracks do not send FlexFEC. 'none' keeps simulcast",
     )
     return parser.parse_args()
 
@@ -263,6 +297,10 @@ async def run(args: argparse.Namespace, stop_event: asyncio.Event) -> None:
             ),
             frame_metadata_features=_frame_metadata_features(args),
         )
+        fec = _fec_protection(args.fec)
+        if fec is not None:
+            options.simulcast = False
+            options.fec.CopyFrom(fec)
         publication = await room.local_participant.publish_track(track, options)
         logging.info(
             "published camera track %s with frame metadata features %s",
