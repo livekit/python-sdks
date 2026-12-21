@@ -173,7 +173,8 @@ class AudioMixer:
             any_data = False
             removals = []
             for contrib in results:
-                if not isinstance(contrib, _Contribution):
+                # A stream may have been removed while we waited for the other inputs.
+                if not isinstance(contrib, _Contribution) or contrib.stream not in self._streams:
                     continue
 
                 contributions.append(contrib.data.astype(np.float32))
