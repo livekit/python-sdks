@@ -1,0 +1,29 @@
+name: Feature request
+description: Suggest an idea for this project
+body:
+  - type: textarea
+    id: problem
+    validations: { required: true }
+    attributes:
+      label: Describe the problem
+      description: Which problem does this feature solve?
+      placeholder: I would like to be able to ... in order to solve ...
+  - type: textarea
+    id: solution
+    validations: { required: true }
+    attributes:
+      label: Describe the proposed solution
+      description: What do you want to occur? If you plan to send a PR, describe the approach.
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+  - type: dropdown
+    id: importance
+    validations: { required: true }
+    attributes:
+      label: Importance
+      options:
+        - nice to have
+        - would make my life easier
+        - I cannot use LiveKit without it

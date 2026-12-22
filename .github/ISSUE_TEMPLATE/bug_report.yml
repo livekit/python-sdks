@@ -1,0 +1,50 @@
+name: Bug report
+description: Report an issue with the LiveKit Python SDKs
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please report security issues by email to security@livekit.io, not here.
+        Before you start, make sure that the bug occurs with the latest version of the package.
+  - type: input
+    id: version
+    validations: { required: true }
+    attributes:
+      label: Package and version
+      description: Which package (`livekit`, `livekit-api`, `livekit-protocol`) and which version?
+      placeholder: "livekit 1.0.0"
+  - type: textarea
+    id: description
+    validations: { required: true }
+    attributes:
+      label: Describe the bug
+      description: Describe what you expect and what occurs instead.
+  - type: textarea
+    id: reproduction
+    validations: { required: true }
+    attributes:
+      label: Reproduction
+      description: Steps or a short, self-contained script that reproduces the issue. We prioritize issues that include a minimal reproduction.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Paste the log text around the time of the bug. Do not insert an image.
+      render: shell
+  - type: input
+    id: system-info
+    validations: { required: true }
+    attributes:
+      label: System info
+      description: Operating system (with version) and Python version.
+      placeholder: "macOS 15.2, Python 3.12.4"
+  - type: dropdown
+    id: severity
+    validations: { required: true }
+    attributes:
+      label: Severity
+      options:
+        - annoyance
+        - serious, but I can work around it
+        - blocking an upgrade
+        - blocking all usage of LiveKit

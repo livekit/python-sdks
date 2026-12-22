@@ -404,7 +404,7 @@ Software encoders (libvpx for VP8/VP9, libaom for AV1, OpenH264 for H264) are us
 
 ## Getting help / Contributing
 
-Please join us on [Slack](https://livekit.io/join-slack) to get help from our devs / community members. We welcome your contributions(PRs) and details can be discussed there.
+Please join us on [Slack](https://livekit.io/join-slack) to get help from our devs / community members. Before you open a pull request, read [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ### Development environment
 
