@@ -16,6 +16,18 @@ class FrameProcessor(Generic[T], ABC):
     @abstractmethod
     def enabled(self, value: bool) -> None: ...
 
+    @property
+    def process_in_thread(self) -> bool:
+        """Whether `AudioStream` should call `_process` on a worker thread.
+
+        By default `_process` runs on the event loop, which it blocks until it returns.
+        Override this to return True when `_process` is expensive and releases the GIL, for
+        example when it runs a native model. Frames are still processed one at a time and
+        in order, but `_process` can then run at the same time as the other methods, which
+        are called on the event loop.
+        """
+        return False
+
     def _on_stream_info_updated(
         self,
         *,

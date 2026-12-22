@@ -15,7 +15,9 @@
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import json
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Any, AsyncIterator, Optional
 
@@ -123,6 +125,7 @@ class AudioStream:
         self._audio_filter_options: dict[str, Any] | None = None
         self._processor: FrameProcessor[AudioFrame] | None = None
         self._processor_auto_close = True
+        self._processor_executor: ThreadPoolExecutor | None = None
         if isinstance(noise_cancellation, NoiseCancellationOptions):
             self._audio_filter_module = noise_cancellation.module_id
             self._audio_filter_options = noise_cancellation.options
@@ -300,7 +303,39 @@ class AudioStream:
         resp = FfiClient.instance.request(req)
         return resp.audio_stream_from_participant.stream
 
+    async def _process_frame(
+        self, processor: FrameProcessor[AudioFrame], frame: AudioFrame
+    ) -> AudioFrame:
+        def _process() -> AudioFrame:
+            # Handle errors here, since a future can't carry all of them (e.g. StopIteration)
+            try:
+                return processor._process(frame)
+            except Exception:
+                logger.warning(
+                    "Frame processing failed, passing through original frame",
+                    exc_info=True,
+                )
+                return frame
+
+        if not processor.process_in_thread:
+            return _process()
+
+        # A single worker per stream keeps the frames in order.
+        if self._processor_executor is None:
+            self._processor_executor = ThreadPoolExecutor(
+                max_workers=1, thread_name_prefix="lk-frame-processor"
+            )
+        ctx = contextvars.copy_context()
+        return await self._loop.run_in_executor(self._processor_executor, ctx.run, _process)
+
     async def _run(self) -> None:
+        try:
+            await self._read_frames()
+        finally:
+            if self._processor_executor is not None:
+                self._processor_executor.shutdown(wait=False)
+
+    async def _read_frames(self) -> None:
         while True:
             event = await self._ffi_queue.wait_for(self._is_event)
             audio_event: proto_audio_frame.AudioStreamEvent = event.audio_stream_event
@@ -309,13 +344,7 @@ class AudioStream:
                 owned_buffer_info = audio_event.frame_received.frame
                 frame = AudioFrame._from_owned_info(owned_buffer_info)
                 if self._processor is not None and self._processor.enabled:
-                    try:
-                        frame = self._processor._process(frame)
-                    except Exception:
-                        logger.warning(
-                            "Frame processing failed, passing through original frame",
-                            exc_info=True,
-                        )
+                    frame = await self._process_frame(self._processor, frame)
                 event = AudioFrameEvent(frame)
                 self._queue.put(event)
             elif audio_event.HasField("eos"):
