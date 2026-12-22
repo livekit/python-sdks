@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 import asyncio
+import concurrent.futures
 import contextvars
 import threading
 import time
@@ -168,10 +169,11 @@ async def test_processor_runs_on_the_event_loop_by_default() -> None:
     await stream.aclose()
 
 
-async def test_failed_frame_is_passed_through() -> None:
+@pytest.mark.parametrize("error", [RuntimeError, StopIteration, concurrent.futures.CancelledError])
+async def test_failed_frame_is_passed_through(error: type[Exception]) -> None:
     def _fail_first(frame: rtc.AudioFrame) -> None:
         if frame.samples_per_channel == 1:
-            raise RuntimeError("boom")
+            raise error()
 
     stream = _make_stream(_Processor(_fail_first))
     _push_frame(1)

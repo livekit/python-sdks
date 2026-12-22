@@ -306,8 +306,19 @@ class AudioStream:
     async def _process_frame(
         self, processor: FrameProcessor[AudioFrame], frame: AudioFrame
     ) -> AudioFrame:
+        def _process() -> AudioFrame:
+            # Handle errors here, since a future can't carry all of them (e.g. StopIteration)
+            try:
+                return processor._process(frame)
+            except Exception:
+                logger.warning(
+                    "Frame processing failed, passing through original frame",
+                    exc_info=True,
+                )
+                return frame
+
         if not processor.process_in_thread:
-            return processor._process(frame)
+            return _process()
 
         # A single worker per stream keeps the frames in order.
         if self._processor_executor is None:
@@ -315,9 +326,7 @@ class AudioStream:
                 max_workers=1, thread_name_prefix="lk-frame-processor"
             )
         ctx = contextvars.copy_context()
-        return await self._loop.run_in_executor(
-            self._processor_executor, ctx.run, processor._process, frame
-        )
+        return await self._loop.run_in_executor(self._processor_executor, ctx.run, _process)
 
     async def _run(self) -> None:
         try:
@@ -335,13 +344,7 @@ class AudioStream:
                 owned_buffer_info = audio_event.frame_received.frame
                 frame = AudioFrame._from_owned_info(owned_buffer_info)
                 if self._processor is not None and self._processor.enabled:
-                    try:
-                        frame = await self._process_frame(self._processor, frame)
-                    except Exception:
-                        logger.warning(
-                            "Frame processing failed, passing through original frame",
-                            exc_info=True,
-                        )
+                    frame = await self._process_frame(self._processor, frame)
                 event = AudioFrameEvent(frame)
                 self._queue.put(event)
             elif audio_event.HasField("eos"):
