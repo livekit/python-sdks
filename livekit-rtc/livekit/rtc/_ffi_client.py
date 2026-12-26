@@ -276,8 +276,12 @@ class FfiClient:
         self._ffi_lib.livekit_ffi_dispose.argtypes = []
         self._ffi_lib.livekit_ffi_dispose.restype = None
 
+        # With capture on, the native side forwards every record (TRACE included) across the
+        # FFI; turning it off leaves native logs to RUST_LOG on stderr (errors only if unset).
+        capture_env = os.environ.get("LIVEKIT_RTC_CAPTURE_LOGS", "").strip().lower()
+        capture_logs = capture_env not in ("0", "false")
         self._ffi_lib.livekit_ffi_initialize(
-            ffi_event_callback, True, b"python", __version__.encode("ascii")
+            ffi_event_callback, capture_logs, b"python", __version__.encode("ascii")
         )
 
         @atexit.register
