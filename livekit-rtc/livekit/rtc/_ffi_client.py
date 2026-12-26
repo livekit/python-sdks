@@ -27,7 +27,7 @@ import platform
 import atexit
 import threading
 import weakref
-from typing import Callable, Generic, List, Optional, TypeVar
+from typing import Callable, Generic, List, Optional, Set, TypeVar
 
 from ._proto import ffi_pb2 as proto_ffi
 from ._utils import Queue, classproperty
@@ -316,10 +316,78 @@ class FfiClient:
         handle = self._ffi_lib.livekit_ffi_request(
             data, proto_len, ctypes.byref(resp_ptr), ctypes.byref(resp_len)
         )
-        assert handle != INVALID_HANDLE
+        if handle == INVALID_HANDLE:
+            # the native side logs the reason (livekit_ffi target); an assert would carry no
+            # message, and under -O it would let an empty response through to callers waiting
+            # on its async_id
+            raise RuntimeError(f"FFI request {req.WhichOneof('message')!r} failed")
 
         resp_data = ctypes.string_at(resp_ptr, resp_len.value)
         resp = proto_ffi.FfiResponse()
         resp.ParseFromString(resp_data)
         FfiHandle(handle).dispose()
         return resp
+
+
+# Strong references: the loop only holds tasks weakly.
+_discard_tasks: "Set[asyncio.Task[None]]" = set()
+
+
+async def request_callback(
+    req: proto_ffi.FfiRequest,
+    callback_field: str,
+    response_field: Optional[str] = None,
+    *,
+    on_async_id: Optional[Callable[[int], None]] = None,
+    discard: Optional[Callable[[proto_ffi.FfiEvent], None]] = None,
+) -> proto_ffi.FfiEvent:
+    if response_field is None:
+        response_field = callback_field
+
+    def accept(event: proto_ffi.FfiEvent) -> bool:
+        return event.WhichOneof("message") == callback_field
+
+    ffi = FfiClient.instance
+    queue = ffi.queue.subscribe(filter_fn=accept)
+    handed_over = False
+    try:
+        async_id = getattr(ffi.request(req), response_field).async_id
+        if on_async_id is not None:
+            on_async_id(async_id)
+        try:
+            callback: proto_ffi.FfiEvent = await queue.wait_for(
+                lambda e: getattr(e, callback_field).async_id == async_id
+            )
+        except asyncio.CancelledError:
+            if discard is not None:
+                task = asyncio.get_running_loop().create_task(
+                    _discard_callback(ffi, queue, async_id, callback_field, discard)
+                )
+                _discard_tasks.add(task)
+                task.add_done_callback(_discard_tasks.discard)
+                handed_over = True
+            raise
+        return callback
+    finally:
+        if not handed_over:
+            ffi.queue.unsubscribe(queue)
+
+
+async def _discard_callback(
+    ffi: "FfiClient",
+    queue: Queue[proto_ffi.FfiEvent],
+    async_id: int,
+    callback_field: str,
+    discard: Callable[[proto_ffi.FfiEvent], None],
+) -> None:
+    try:
+        callback = await queue.wait_for(
+            lambda e: getattr(e, callback_field).async_id == async_id
+        )
+        discard(callback)
+    except asyncio.CancelledError:
+        raise
+    except Exception:
+        logger.exception("failed to release the result of a cancelled %s request", callback_field)
+    finally:
+        ffi.queue.unsubscribe(queue)

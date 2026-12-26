@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from typing import AsyncIterator, Optional, Dict, List
 from ._proto import data_stream_pb2 as proto_data_stream
 from ._proto import ffi_pb2 as proto_ffi
-from ._ffi_client import FfiClient, FfiHandle
+from ._ffi_client import FfiClient, FfiHandle, request_callback
 from typing import TYPE_CHECKING
 
 
@@ -384,6 +384,18 @@ class ByteStreamReader:
         self._unsubscribe()
 
 
+def _drop_text_stream_writer(event: proto_ffi.FfiEvent) -> None:
+    """Drops the writer a ``stream_text`` that nobody waits for any more has opened."""
+    if not event.text_stream_open.HasField("error"):
+        FfiHandle(event.text_stream_open.writer.handle.id).dispose()
+
+
+def _drop_byte_stream_writer(event: proto_ffi.FfiEvent) -> None:
+    """Drops the writer a ``stream_bytes`` that nobody waits for any more has opened."""
+    if not event.byte_stream_open.HasField("error"):
+        FfiHandle(event.byte_stream_open.writer.handle.id).dispose()
+
+
 class BaseStreamWriter:
     def __init__(
         self,
@@ -437,17 +449,14 @@ class BaseStreamWriter:
             self._writer_ffi_handle.mark_consumed()
 
     async def _wait_for_callback(
-        self, req: proto_ffi.FfiRequest, callback_field: str, response_field: str
+        self,
+        req: proto_ffi.FfiRequest,
+        callback_field: str,
+        response_field: str,
+        *,
+        discard: Optional[Callable[[proto_ffi.FfiEvent], None]] = None,
     ) -> proto_ffi.FfiEvent:
-        queue = FfiClient.instance.queue.subscribe()
-        try:
-            resp = FfiClient.instance.request(req)
-            async_id = getattr(resp, response_field).async_id
-            cb: proto_ffi.FfiEvent = await queue.wait_for(
-                lambda e: getattr(e, callback_field).async_id == async_id
-            )
-        finally:
-            FfiClient.instance.queue.unsubscribe(queue)
+        cb = await request_callback(req, callback_field, response_field, discard=discard)
 
         if getattr(cb, callback_field).HasField("error"):
             raise StreamError(getattr(cb, callback_field).error.description)
@@ -521,7 +530,9 @@ class TextStreamWriter(BaseStreamWriter):
         req = proto_ffi.FfiRequest()
         req.text_stream_open.local_participant_handle = self._local_participant._ffi_handle.handle
         req.text_stream_open.options.CopyFrom(self._options)
-        cb = await self._wait_for_callback(req, "text_stream_open", "text_stream_open")
+        cb = await self._wait_for_callback(
+            req, "text_stream_open", "text_stream_open", discard=_drop_text_stream_writer
+        )
         owned = cb.text_stream_open.writer
         self._register_open(owned.handle.id)
         self._info = _text_stream_info_from_proto(owned.info)
@@ -606,7 +617,9 @@ class ByteStreamWriter(BaseStreamWriter):
         req = proto_ffi.FfiRequest()
         req.byte_stream_open.local_participant_handle = self._local_participant._ffi_handle.handle
         req.byte_stream_open.options.CopyFrom(self._options)
-        cb = await self._wait_for_callback(req, "byte_stream_open", "byte_stream_open")
+        cb = await self._wait_for_callback(
+            req, "byte_stream_open", "byte_stream_open", discard=_drop_byte_stream_writer
+        )
         owned = cb.byte_stream_open.writer
         self._register_open(owned.handle.id)
         self._info = _byte_stream_info_from_proto(owned.info)

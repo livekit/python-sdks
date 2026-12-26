@@ -98,6 +98,12 @@ class PublishTranscriptionError(Exception):
         self.message = message
 
 
+def _drop_data_track(event: proto_ffi.FfiEvent) -> None:
+    """Drops the track a ``publish_data_track`` that nobody waits for any more has published."""
+    if not event.publish_data_track.HasField("error"):
+        FfiHandle(event.publish_data_track.track.handle.id).dispose()
+
+
 class PublishDataTrackError(Exception):
     def __init__(self, message: str) -> None:
         self.message = message
@@ -1047,14 +1053,11 @@ class LocalParticipant(Participant):
         req.publish_data_track.local_participant_handle = self._ffi_handle.handle
         req.publish_data_track.options.CopyFrom(proto_opts)
 
-        queue = FfiClient.instance.queue.subscribe()
-        try:
-            resp = FfiClient.instance.request(req)
-            cb: proto_ffi.FfiEvent = await queue.wait_for(
-                lambda e: e.publish_data_track.async_id == resp.publish_data_track.async_id
-            )
-        finally:
-            FfiClient.instance.queue.unsubscribe(queue)
+        from livekit.rtc._ffi_client import request_callback
+
+        cb: proto_ffi.FfiEvent = await request_callback(
+            req, "publish_data_track", discard=_drop_data_track
+        )
 
         if cb.publish_data_track.HasField("error"):
             raise PublishDataTrackError(cb.publish_data_track.error.message)
