@@ -63,7 +63,8 @@ include = ["livekit.*"]
 [tool.cibuildwheel]
 build = "cp39-*"
 skip = "*-musllinux_*"  # not supported (libwebrtc requires glibc)
-before-build = "pip install requests && python rust-sdks/download_ffi.py --output livekit/rtc/resources"
+before-build = "python fetch_ffi.py --output livekit/rtc/resources"
+environment-pass = ["CI", "GITHUB_ACTIONS", "LIVEKIT_FFI_STRICT"]
 
 # macOS deployment targets must match the FFI binaries (see rust-sdks/.github/workflows/ffi-builds.yml)
 # x86_64 supports macOS 10.15+, arm64 requires macOS 11.0+

@@ -57,8 +57,7 @@ jobs:
           PACKAGE_NAME: ${{ inputs.package_name }}
         run: |
           if [[ "$PACKAGE_NAME" = 'livekit.rtc' ]]; then
-            pip install requests
-            python livekit-rtc/rust-sdks/download_ffi.py --output "$(python -m site --user-site)/livekit/rtc/resources"
+            python livekit-rtc/fetch_ffi.py --strict --output "$(python -m site --user-site)/livekit/rtc/resources"
           fi
 
       - name: Install pdoc
