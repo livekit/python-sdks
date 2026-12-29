@@ -16,6 +16,11 @@
 
 import subprocess
 import sys
+from unittest import mock
+
+import pytest
+
+from livekit.rtc import _ffi_client
 
 # Runs in a fresh interpreter: ctypes reuses a `c_ubyte * n` type that another
 # live object still holds, which would hide a new one made per request.
@@ -47,3 +52,36 @@ def test_request_leaves_no_ctypes_array_type_in_garbage() -> None:
         check=True,
     )
     assert result.stdout.strip() == "0"
+
+
+@pytest.mark.parametrize(
+    ("value", "expect_capture"),
+    [
+        (None, True),
+        ("1", True),
+        ("0", False),
+        ("false", False),
+        (" False ", False),
+    ],
+)
+def test_capture_logs_follows_env(
+    monkeypatch: pytest.MonkeyPatch, value: str | None, expect_capture: bool
+) -> None:
+    if value is None:
+        monkeypatch.delenv("LIVEKIT_RTC_CAPTURE_LOGS", raising=False)
+    else:
+        monkeypatch.setenv("LIVEKIT_RTC_CAPTURE_LOGS", value)
+
+    with (
+        mock.patch.object(_ffi_client, "get_ffi_lib") as get_lib,
+        mock.patch.object(_ffi_client.atexit, "register"),
+        mock.patch.object(_ffi_client.FfiClient, "_ffi_disposed", False),
+    ):
+        _ffi_client.FfiClient()
+
+    get_lib.return_value.livekit_ffi_initialize.assert_called_once_with(
+        _ffi_client.ffi_event_callback,
+        expect_capture,
+        b"python",
+        _ffi_client.__version__.encode("ascii"),
+    )
