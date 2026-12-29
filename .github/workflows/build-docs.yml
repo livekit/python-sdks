@@ -55,9 +55,27 @@ jobs:
       - name: Download ffi
         env:
           PACKAGE_NAME: ${{ inputs.package_name }}
+          REF: ${{ inputs.ref }}
         run: |
           if [[ "$PACKAGE_NAME" = 'livekit.rtc' ]]; then
-            python livekit-rtc/fetch_ffi.py --strict --output "$(python -m site --user-site)/livekit/rtc/resources"
+            output="$(python -m site --user-site)/livekit/rtc/resources"
+            if [[ -f livekit-rtc/fetch_ffi.py ]]; then
+              python livekit-rtc/fetch_ffi.py --strict --output "$output"
+            elif [[ "$REF" =~ ^rtc-v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+              ver="${BASH_REMATCH[1]}"
+              if [[ "$(git rev-parse --is-shallow-repository)" = "true" ]]; then
+                git -c fetch.recurseSubmodules=false fetch --quiet --unshallow --no-tags origin "refs/tags/$REF"
+              fi
+              if [[ -n "$(git log -1 --format=%H -- livekit-rtc/fetch_ffi.py)" ]]; then
+                echo "::error::livekit-rtc/fetch_ffi.py was previously present in history for '$REF' but is now missing"
+                exit 1
+              fi
+              echo "::notice::livekit-rtc/fetch_ffi.py not present at pre-verifier tag '$REF'; installing published wheel livekit==$ver"
+              python -m pip install --force-reinstall --no-deps --only-binary=livekit "livekit==$ver"
+            else
+              echo "::error::livekit-rtc/fetch_ffi.py is missing"
+              exit 1
+            fi
           fi
 
       - name: Install pdoc
