@@ -14,6 +14,7 @@
 
 """FfiClient.request tests against the native library."""
 
+import atexit
 import subprocess
 import sys
 from unittest import mock
@@ -21,6 +22,7 @@ from unittest import mock
 import pytest
 
 from livekit.rtc import _ffi_client
+from livekit.rtc.version import __version__
 
 # Runs in a fresh interpreter: ctypes reuses a `c_ubyte * n` type that another
 # live object still holds, which would hide a new one made per request.
@@ -74,7 +76,7 @@ def test_capture_logs_follows_env(
 
     with (
         mock.patch.object(_ffi_client, "get_ffi_lib") as get_lib,
-        mock.patch.object(_ffi_client.atexit, "register"),
+        mock.patch.object(atexit, "register"),
         mock.patch.object(_ffi_client.FfiClient, "_ffi_disposed", False),
     ):
         _ffi_client.FfiClient()
@@ -83,5 +85,5 @@ def test_capture_logs_follows_env(
         _ffi_client.ffi_event_callback,
         expect_capture,
         b"python",
-        _ffi_client.__version__.encode("ascii"),
+        __version__.encode("ascii"),
     )
