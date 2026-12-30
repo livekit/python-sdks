@@ -93,6 +93,27 @@ def test_manifest_validation_strict_and_local_overrides(tmp_path: Path) -> None:
             env={},
         )
 
+    for falsy in ("0", "false", "FALSE", "no", "off"):
+        assert (
+            fetch_ffi.resolve_expected_digest(
+                manifest_path=manifest,
+                version="0.20.0",
+                asset_name="ffi-linux-x86_64.zip",
+                strict=True,
+                env={"LIVEKIT_FFI_SKIP_VERIFY": falsy},
+            )
+            == good_hex
+        )
+
+    with pytest.raises(SystemExit, match="Invalid LIVEKIT_FFI_SKIP_VERIFY"):
+        fetch_ffi.resolve_expected_digest(
+            manifest_path=manifest,
+            version="0.20.0",
+            asset_name="ffi-linux-x86_64.zip",
+            strict=True,
+            env={"LIVEKIT_FFI_SKIP_VERIFY": "maybe"},
+        )
+
     with pytest.raises(SystemExit, match="forbidden"):
         fetch_ffi.resolve_expected_digest(
             manifest_path=manifest,
@@ -120,7 +141,7 @@ def test_manifest_validation_strict_and_local_overrides(tmp_path: Path) -> None:
             version="0.20.0",
             asset_name="ffi-linux-x86_64.zip",
             strict=False,
-            env={"LIVEKIT_FFI_SHA256": custom},
+            env={"LIVEKIT_FFI_SKIP_VERIFY": "0", "LIVEKIT_FFI_SHA256": custom},
         )
         == custom
     )

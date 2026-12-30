@@ -28,6 +28,7 @@ DEFAULT_CARGO = ROOT / "rust-sdks" / "livekit-ffi" / "Cargo.toml"
 HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
 SEMVER_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+([+-][0-9A-Za-z.-]+)?$")
 TRUTHY = frozenset(("1", "true", "yes", "on"))
+FALSY = frozenset(("", "0", "false", "no", "off"))
 REPO_DOWNLOAD_URL = "https://github.com/livekit/rust-sdks/releases/download"
 MANIFEST_ASSETS: tuple[str, ...] = (
     "ffi-linux-arm64.zip",
@@ -97,18 +98,21 @@ def resolve_expected_digest(
 ) -> str | None:
     env_map = os.environ if env is None else env
     skip_raw = env_map.get("LIVEKIT_FFI_SKIP_VERIFY", "")
+    skip_norm = skip_raw.strip().lower()
     sha_override = env_map.get("LIVEKIT_FFI_SHA256", "")
 
-    if strict and (skip_raw != "" or sha_override != ""):
+    if skip_norm not in TRUTHY and skip_norm not in FALSY:
+        raise SystemExit(f"Invalid LIVEKIT_FFI_SKIP_VERIFY value: {skip_raw!r}")
+    skip_enabled = _is_truthy(skip_raw)
+
+    if strict and (skip_enabled or sha_override != ""):
         raise SystemExit(
             "LIVEKIT_FFI_SKIP_VERIFY and LIVEKIT_FFI_SHA256 are forbidden in strict/CI mode."
         )
-    if skip_raw != "" and sha_override != "":
+    if skip_enabled and sha_override != "":
         raise SystemExit("Cannot set both LIVEKIT_FFI_SKIP_VERIFY and LIVEKIT_FFI_SHA256.")
 
-    if skip_raw != "":
-        if not _is_truthy(skip_raw):
-            raise SystemExit(f"Invalid LIVEKIT_FFI_SKIP_VERIFY value: {skip_raw!r}")
+    if skip_enabled:
         print(
             f"WARNING: Skipping SHA-256 verification for {asset_name} (local dev only).",
             file=sys.stderr,
