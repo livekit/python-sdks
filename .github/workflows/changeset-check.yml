@@ -26,6 +26,6 @@ jobs:
           fetch-depth: 0 # the dry run reads the tags to find what the release PR releases
           submodules: true # the sdist of each package includes its submodule
       - uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
-      - uses: livekit/verwalter@9876b7dcc1c147258688d0ee74fbd0d47a92c92e # v0.34.1
+      - uses: livekit/verwalter@0a5f0ef9d91fc4dd2b9fa04426573f319ecf9639 # v0.35.0
         with:
           command: check
