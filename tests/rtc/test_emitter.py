@@ -72,6 +72,67 @@ def test_args() -> None:
         emitter.emit("whatever", 1, 2)
 
 
+def test_on_uses_callable_signature() -> None:
+    emitter = EventEmitter[Literal["update"]]()
+    calls: list[int] = []
+
+    class Handler:
+        def __call__(self, value: int) -> None:
+            calls.append(value)
+
+        def _once_callback(self, *args: int) -> None:
+            pass
+
+    emitter.on("update", Handler())
+    emitter.emit("update", 1, 2, 3)
+
+    assert calls == [1]
+
+
+@pytest.mark.parametrize("once", [False, True], ids=["on", "once"])
+@pytest.mark.parametrize("cached", [False, True], ids=["wraps", "cached"])
+def test_decorator_can_inject_an_argument(once: bool, cached: bool) -> None:
+    emitter = EventEmitter[Literal["update"]]()
+    calls: list[tuple[str, int]] = []
+
+    def handler(ctx: str, value: int) -> None:
+        calls.append((ctx, value))
+
+    @functools.wraps(handler)
+    def with_ctx(*args: int) -> None:
+        handler("ctx", *args)
+
+    register = emitter.once if once else emitter.on
+    register("update", functools.lru_cache()(with_ctx) if cached else with_ctx)
+    emitter.on("update", lambda value: calls.append(("next", value)))
+
+    emitter.emit("update", 1)
+    assert calls == [("ctx", 1), ("next", 1)]
+
+    calls.clear()
+    emitter.emit("update", 2)
+    assert calls == ([("next", 2)] if once else [("ctx", 2), ("next", 2)])
+
+
+@pytest.mark.parametrize("once", [False, True], ids=["on", "once"])
+def test_passthrough_decorator_trims_extra_args(once: bool) -> None:
+    emitter = EventEmitter[Literal["update"]]()
+    calls: list[int] = []
+
+    def handler(value: int) -> None:
+        calls.append(value)
+
+    @functools.wraps(handler)
+    def passthrough(*args: int) -> None:
+        handler(*args)
+
+    register = emitter.once if once else emitter.on
+    register("update", passthrough)
+    emitter.emit("update", 1, 2, 3)
+
+    assert calls == [1]
+
+
 def test_varargs() -> None:
     EventTypes = Literal["whatever"]
 
@@ -106,6 +167,92 @@ def test_throw() -> None:
         calls.append(True)
 
     emitter.emit("error")
+
+    assert len(calls) == 2
+
+
+def test_type_error_in_handler_is_logged() -> None:
+    EventTypes = Literal["update"]
+
+    emitter = EventEmitter[EventTypes]()
+
+    calls = []
+
+    @emitter.on("update")
+    def on_update(payload: Any) -> None:
+        calls.append(True)
+        payload["user"]["name"]
+
+    @emitter.on("update")
+    def on_update_another(payload: Any) -> None:
+        calls.append(True)
+
+    emitter.emit("update", {"user": None})
+
+    assert len(calls) == 2
+
+
+def test_once_args() -> None:
+    EventTypes = Literal["whatever"]
+
+    emitter = EventEmitter[EventTypes]()
+
+    calls = []
+
+    @emitter.once("whatever")
+    def on_whatever(first: Any, second: Any) -> None:
+        calls.append((first, second))
+
+    with pytest.raises(TypeError):
+        emitter.emit("whatever", 1)
+
+    assert calls == []
+
+
+def test_once_trims_extra_args() -> None:
+    emitter = EventEmitter[Literal["update"]]()
+    calls: list[tuple[str, tuple[int, ...]]] = []
+
+    @emitter.once("update")
+    def once_update(first: int) -> None:
+        calls.append(("once", (first,)))
+
+    @emitter.once("update")
+    def once_update_varargs(*args: int) -> None:
+        calls.append(("once_varargs", args))
+
+    @emitter.on("update")
+    def on_update(*args: int) -> None:
+        calls.append(("on", args))
+
+    emitter.emit("update", 1, 2, 3)
+    emitter.emit("update", 4, 5, 6)
+
+    assert calls == [
+        ("once", (1,)),
+        ("once_varargs", (1, 2, 3)),
+        ("on", (1, 2, 3)),
+        ("on", (4, 5, 6)),
+    ]
+
+
+def test_type_error_in_once_handler_is_logged() -> None:
+    EventTypes = Literal["update"]
+
+    emitter = EventEmitter[EventTypes]()
+
+    calls = []
+
+    @emitter.once("update")
+    def on_update(payload: Any) -> None:
+        calls.append(True)
+        payload["user"]["name"]
+
+    @emitter.on("update")
+    def on_update_another(payload: Any) -> None:
+        calls.append(True)
+
+    emitter.emit("update", {"user": None})
 
     assert len(calls) == 2
 
