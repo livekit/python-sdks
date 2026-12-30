@@ -785,7 +785,10 @@ class SipService(Service):
 
         Args:
             create: Request containing participant details
-            timeout: Optional request timeout in seconds
+            timeout: Optional HTTP request timeout in seconds. When the
+                request waits for an answer, the timeout is at least the
+                ringing window plus two seconds. A missing or nonpositive
+                ringing timeout uses a 30-second window.
             trunk_id: Optional SIP trunk ID to use for the participant
             outbound_trunk_config: Optional outbound trunk configuration for the participant
 
@@ -834,9 +837,9 @@ class SipService(Service):
 
         Args:
             transfer: Request containing transfer details
-            timeout: Optional request timeout in seconds. Transferring dials a
-                phone, which takes longer than normal, so it defaults to a
-                longer timeout when unset.
+            timeout: Optional HTTP request timeout in seconds. The timeout is
+                at least the ringing window plus two seconds. A missing or
+                nonpositive ringing timeout uses a 30-second window.
 
         Returns:
             The outcome of the transfer: its id, status, reason, and the SIP
