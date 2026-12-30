@@ -94,3 +94,37 @@ def test_frame_from_a_read_only_numpy_buffer_can_be_captured() -> None:
     info = frame._proto_info()
 
     assert ctypes.string_at(info.data_ptr, len(samples)) == samples
+
+
+def test_frame_from_writable_int16_buffers_shares_memory() -> None:
+    arr = array.array("h", [1, 2, 3, 4])
+    frame = rtc.AudioFrame(memoryview(arr), 16000, 1, 4)
+    frame.data[0] = 42
+    assert arr[0] == 42
+
+    np = pytest.importorskip("numpy")
+    np_samples = np.array([10, 20, 30, 40], dtype=np.int16)
+    np_frame = rtc.AudioFrame(memoryview(np_samples), 16000, 1, 4)
+    np_frame.data[1] = 99
+    assert np_samples[1] == 99
+    assert np_frame._proto_info().data_ptr == np_samples.ctypes.data
+
+
+def test_frame_from_unsized_zero_dim_numpy_buffer() -> None:
+    np = pytest.importorskip("numpy")
+    sample = np.array(1234, dtype=np.int16)
+    frame = rtc.AudioFrame(memoryview(sample), 16000, 1, 1)
+
+    assert list(frame.data) == [1234]
+    assert frame._proto_info().data_ptr == sample.ctypes.data
+
+
+def test_frame_from_sliced_array_with_nbytes_equal_to_len() -> None:
+    # 4 int16 elements = 8 bytes; a 2-element slice has nbytes == 4 == len(arr)
+    arr = array.array("h", [10, 20, 30, 40])
+    frame = rtc.AudioFrame(memoryview(arr)[2:4], 16000, 1, 2)
+
+    assert isinstance(frame._data, bytearray)
+    assert list(frame.data) == [30, 40]
+    info = frame._proto_info()
+    assert array.array("h", ctypes.string_at(info.data_ptr, 4)).tolist() == [30, 40]

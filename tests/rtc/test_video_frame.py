@@ -127,3 +127,23 @@ def test_frame_measures_a_memoryview_in_bytes() -> None:
     rtc.VideoFrame(w, h, T.RGBA, pixels.cast("I"))
     with pytest.raises(ValueError):
         rtc.VideoFrame(w, h, T.RGBA, pixels[:-4].cast("I"))
+
+
+def test_frame_from_writable_3d_numpy_array_shares_memory() -> None:
+    np = pytest.importorskip("numpy")
+    w, h = 4, 2
+    pixels = np.arange(w * h * 4, dtype=np.uint8).reshape(h, w, 4)
+    frame = rtc.VideoFrame(w, h, T.RGBA, memoryview(pixels))
+
+    info = frame._proto_info()
+    assert info.data_ptr == pixels.ctypes.data
+    assert ctypes.string_at(info.data_ptr, pixels.nbytes) == pixels.tobytes()
+
+
+def test_frame_from_unsized_ctypes_buffer() -> None:
+    pixel = ctypes.c_uint32(0x11223344)
+    frame = rtc.VideoFrame(1, 1, T.RGBA, memoryview(pixel))
+
+    info = frame._proto_info()
+    assert info.data_ptr == ctypes.addressof(pixel)
+    assert ctypes.string_at(info.data_ptr, 4) == bytes(pixel)
