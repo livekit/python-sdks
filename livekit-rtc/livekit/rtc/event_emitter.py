@@ -79,26 +79,32 @@ class EventEmitter(Generic[T_contra]):
         if event in self._events:
             callables = list(self._events[event])
             for callback in callables:
+                callback_args = args
                 try:
-                    sig = inspect.signature(callback)
-                    params = sig.parameters.values()
+                    sig: Optional[inspect.Signature] = inspect.signature(callback)
+                except (ValueError, TypeError):
+                    # some builtins and C callables expose no signature
+                    sig = None
 
+                if sig is not None:
+                    params = sig.parameters.values()
                     has_varargs = any(p.kind == p.VAR_POSITIONAL for p in params)
-                    if has_varargs:
-                        callback(*args)
-                    else:
-                        positional_params = [
-                            p
+                    if not has_varargs:
+                        num_params = sum(
+                            1
                             for p in params
                             if p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD)
-                        ]
-                        num_params = len(positional_params)
-                        num_args = min(len(args), num_params)
-                        callback_args = args[:num_args]
+                        )
+                        callback_args = args[:num_params]
 
-                        callback(*callback_args)
-                except TypeError:
-                    raise
+                    # An event carrying fewer arguments than the handler requires is a
+                    # programming error in the emitter: raise it to the caller. This is
+                    # checked before the call so that a TypeError raised inside the
+                    # handler is not mistaken for it.
+                    sig.bind(*callback_args)
+
+                try:
+                    callback(*callback_args)
                 except Exception:
                     logger.exception(f"failed to emit event {event}")
 
@@ -149,6 +155,11 @@ class EventEmitter(Generic[T_contra]):
             def once_callback(*args: Any, **kwargs: Any) -> None:
                 self.off(event, once_callback)
                 callback(*args, **kwargs)
+
+            # Only set `__wrapped__`, so `emit` trims the arguments and checks their
+            # number against the user's callback. Copying `__dict__` or other attributes
+            # could pick up, for example, a class's `async def __call__`.
+            functools.update_wrapper(once_callback, callback, assigned=(), updated=())
 
             return self.on(event, once_callback)
         else:
