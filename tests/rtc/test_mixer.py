@@ -137,6 +137,31 @@ async def test_mixer_cancels_a_pending_read_when_the_stream_goes_away(how):
 
 
 @pytest.mark.asyncio
+async def test_mixer_discards_a_removed_stream_during_a_mix_round():
+    ready = asyncio.Event()
+
+    async def first():
+        ready.set()
+        yield AudioFrame(np.array([100, 200], dtype=np.int16).tobytes(), SAMPLE_RATE, 1, 2)
+
+    async def second():
+        await ready.wait()
+        mixer.remove_stream(removed)
+        yield AudioFrame(np.array([10], dtype=np.int16).tobytes(), SAMPLE_RATE, 1, 1)
+
+    mixer = AudioMixer(sample_rate=SAMPLE_RATE, num_channels=1, blocksize=1)
+    removed = first()
+    mixer.add_stream(removed)
+    mixer.add_stream(second())
+    mixer.end_input()
+    try:
+        assert [frame.data[0] async for frame in mixer] == [10]
+        assert removed not in mixer._buffers
+    finally:
+        await mixer.aclose()
+
+
+@pytest.mark.asyncio
 async def test_mixer_starts_no_read_on_a_removed_stream():
     # a round can be scheduled before remove_stream() and run after it
     async def never_yields():
