@@ -279,8 +279,13 @@ class FfiClient:
         self._ffi_lib.livekit_ffi_dispose.argtypes = []
         self._ffi_lib.livekit_ffi_dispose.restype = None
 
+        # With capture off, the native side logs to stderr and follows RUST_LOG.
+        capture_logs = os.environ.get("LIVEKIT_RTC_CAPTURE_LOGS", "").strip().lower() not in (
+            "0",
+            "false",
+        )
         self._ffi_lib.livekit_ffi_initialize(
-            ffi_event_callback, True, b"python", __version__.encode("ascii")
+            ffi_event_callback, capture_logs, b"python", __version__.encode("ascii")
         )
 
         @atexit.register
