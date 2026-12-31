@@ -1,8 +1,9 @@
 name: Bump livekit-ffi
 
 # Check livekit/rust-sdks for a newer livekit-ffi release and, when there is
-# one, open a PR that moves the rust-sdks submodule to that tag, regenerates
-# the protobuf stubs and adds a changeset for the livekit package.
+# one, open a PR that moves the rust-sdks submodule to that tag, updates
+# livekit-rtc/ffi_digests.json, regenerates the protobuf stubs and adds a
+# changeset for the livekit package.
 on:
   workflow_dispatch:
     inputs:
@@ -136,6 +137,15 @@ jobs:
         with:
           python-version: "3.11"
 
+      - name: Update FFI digests manifest
+        if: steps.versions.outputs.update == 'true' && steps.existing.outputs.skip == 'false'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGET: ${{ steps.versions.outputs.target }}
+        run: |
+          expected_commit=$(git -C "$SUBMODULE_PATH" rev-parse HEAD)
+          python livekit-rtc/fetch_ffi.py --update-manifest --version "$TARGET" --expected-commit "$expected_commit"
+
       # Same toolchain as the generate_protobuf job in build-rtc.yml, so that
       # job finds nothing to change on this PR.
       - name: Install Protoc
@@ -195,7 +205,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git checkout -b "$BRANCH"
-          git add "$SUBMODULE_PATH" livekit-rtc/livekit/rtc/_proto .changeset
+          git add "$SUBMODULE_PATH" livekit-rtc/livekit/rtc/_proto livekit-rtc/ffi_digests.json .changeset
           git commit -m "Bump to livekit-ffi/v${TARGET}"
           git push --force origin "$BRANCH"
 
@@ -211,7 +221,7 @@ jobs:
             echo "- Release: ${release_url}"
             echo "- Changes: ${compare_url}"
             echo
-            echo "This PR updates the \`${SUBMODULE_PATH}\` submodule to \`${TAG}\`, regenerates the protobuf stubs in \`livekit-rtc/livekit/rtc/_proto\` and adds a changeset for \`livekit\`."
+            echo "This PR updates the \`${SUBMODULE_PATH}\` submodule to \`${TAG}\`, updates \`livekit-rtc/ffi_digests.json\`, regenerates the protobuf stubs in \`livekit-rtc/livekit/rtc/_proto\` and adds a changeset for \`livekit\`."
             if [ -n "$MISSING_PROTOS" ]; then
               echo
               echo "> [!WARNING]"

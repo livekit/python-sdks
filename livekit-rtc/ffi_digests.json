@@ -1,0 +1,11 @@
+{
+  "assets": {
+    "ffi-linux-arm64.zip": "4ae9f6a618140b5adbe14d484023d2154091c191cced06e5ad38277d427d4d62",
+    "ffi-linux-x86_64.zip": "4a0a1a9fc2250715dea141c3f281bff8a4f54995c127460d3f3478c77e6649dd",
+    "ffi-macos-arm64.zip": "5e8e8f032aa3d98a80d3d3b4858edfa997daf6f95d59210b02fdbdc05c57c5d1",
+    "ffi-macos-x86_64.zip": "110ffcb63213ad4a539a52f6ff4ea038eb43bad8d444e5a017f41856229d9f72",
+    "ffi-windows-arm64.zip": "15221f9a1560d1e5fc0ae0e20e5ebc64abb4b15bd486c6c080fdb9e3a8eda1d9",
+    "ffi-windows-x86_64.zip": "e204a03170d5697ccf76b16a69db035ed83295af11be5c56c47f83501953d3dc"
+  },
+  "version": "0.20.0"
+}
