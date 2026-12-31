@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.5.0
+
+### Minor Changes
+
+- Add the `LIVEKIT_RTC_CAPTURE_LOGS` environment variable. Set it to `0` or `false` to stop forwarding native logs to Python; the native side then logs to stderr and follows `RUST_LOG`. - [#1015](https://github.com/livekit/python-sdks/pull/1015) ([@arusboost](https://github.com/arusboost))
+- Update livekit-ffi to add FlexFEC support: `RoomOptions.flex_fec`, on by default, negotiates FlexFEC so published video tracks without simulcast send adaptive protection and subscribed video tracks request adaptive repairs, `LocalTrackPublication.set_fec_protection` and `RemoteTrackPublication.set_fec_protection` change a track's protection without renegotiation, and `TrackPublishOptions.fec` sets the protection a published video track starts with. - [#975](https://github.com/livekit/python-sdks/pull/975) ([@cloudwebrtc](https://github.com/cloudwebrtc))
+
+### Patch Changes
+
+- Bump livekit-ffi to v0.20.0. - [#1007](https://github.com/livekit/python-sdks/pull/1007) ([@github-actions[bot]](https://github.com/github-actions[bot]))
+- Reduce temporary copies when combining PCM audio frames with `rtc.combine_audio_frames()`. - [#1005](https://github.com/livekit/python-sdks/pull/1005) ([@Chorispora](https://github.com/Chorispora))
+
 ## 1.4.0
 
 ### Minor Changes
