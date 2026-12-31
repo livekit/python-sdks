@@ -140,8 +140,11 @@ jobs:
       - name: Update FFI digests manifest
         if: steps.versions.outputs.update == 'true' && steps.existing.outputs.skip == 'false'
         env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TARGET: ${{ steps.versions.outputs.target }}
-        run: python livekit-rtc/fetch_ffi.py --update-manifest --version "$TARGET"
+        run: |
+          expected_commit=$(git -C "$SUBMODULE_PATH" rev-parse HEAD)
+          python livekit-rtc/fetch_ffi.py --update-manifest --version "$TARGET" --expected-commit "$expected_commit"
 
       # Same toolchain as the generate_protobuf job in build-rtc.yml, so that
       # job finds nothing to change on this PR.

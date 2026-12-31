@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import hashlib
 import http.client
 import importlib.util
@@ -12,6 +13,7 @@ import zipfile
 import zlib
 from pathlib import Path
 from types import TracebackType
+from urllib.parse import quote
 
 import pytest
 
@@ -233,10 +235,12 @@ class _FakeOpener:
         responses: dict[str, bytes],
         content_lengths: dict[str, int] | None = None,
         errors: dict[str, Exception] | None = None,
+        final_urls: dict[str, str] | None = None,
     ) -> None:
         self._responses = responses
         self._content_lengths = content_lengths or {}
         self._errors = errors or {}
+        self._final_urls = final_urls or {}
         self.requested_urls: list[str] = []
 
     def open(self, req: urllib.request.Request, timeout: int = 120) -> _FakeResponse:
@@ -246,18 +250,96 @@ class _FakeOpener:
             raise self._errors[url]
         if url not in self._responses:
             raise urllib.error.HTTPError(url, 404, "Not Found", http.client.HTTPMessage(), None)
-        return _FakeResponse(url, self._responses[url], self._content_lengths.get(url))
+        final_url = self._final_urls.get(url, url)
+        return _FakeResponse(final_url, self._responses[url], self._content_lengths.get(url))
 
 
-def _release_payloads(version: str) -> tuple[dict[str, bytes], dict[str, str]]:
+DEFAULT_TEST_COMMIT = "3e9c6ef26537d11623a56729ffb56f42cccfe2a0"
+ANNOTATED_TAG_SHA_1 = "1111111111111111111111111111111111111111"
+ANNOTATED_TAG_SHA_2 = "2222222222222222222222222222222222222222"
+
+
+def _cargo_contents_payload(version: str, package_name: str = "livekit-ffi") -> bytes:
+    cargo_toml = f'[package]\nname = "{package_name}"\nversion = "{version}"\n'.encode()
+    encoded = base64.b64encode(cargo_toml).decode("ascii")
+    return json.dumps({"type": "file", "encoding": "base64", "content": encoded}).encode("utf-8")
+
+
+def _release_payloads(
+    version: str,
+    *,
+    commit_sha: str = DEFAULT_TEST_COMMIT,
+    cargo_version: str | None = None,
+    package_name: str = "livekit-ffi",
+    release_tag_name: str | None = None,
+    draft: bool = False,
+    prerelease: bool = False,
+    annotated_depth: int = 0,
+    annotated_tag_name: str | None = None,
+) -> tuple[dict[str, bytes], dict[str, str]]:
     responses: dict[str, bytes] = {}
     expected: dict[str, str] = {}
+    tag = fetch_ffi.release_tag(version)
+    effective_release_tag = tag if release_tag_name is None else release_tag_name
+    release_assets: list[dict[str, str]] = []
+
     for asset_name in fetch_ffi.MANIFEST_ASSETS:
         lib_name = fetch_ffi._expected_ffi_lib(asset_name)
         payload = _zip_bytes({lib_name: f"{version}:{asset_name}".encode()})
         url = fetch_ffi.release_asset_url(version, asset_name)
         responses[url] = payload
         expected[asset_name] = hashlib.sha256(payload).hexdigest()
+        # Real GitHub release metadata uses unescaped tag slashes in browser_download_url.
+        release_assets.append(
+            {
+                "name": asset_name,
+                "browser_download_url": f"{fetch_ffi.REPO_DOWNLOAD_URL}/{effective_release_tag}/{asset_name}",
+            }
+        )
+
+    release_api_url = f"{fetch_ffi.REPO_API_URL}/releases/tags/{quote(tag, safe='')}"
+    responses[release_api_url] = json.dumps(
+        {
+            "tag_name": effective_release_tag,
+            "draft": draft,
+            "prerelease": prerelease,
+            "assets": release_assets,
+        }
+    ).encode("utf-8")
+
+    ref_api_url = f"{fetch_ffi.REPO_API_URL}/git/ref/tags/{quote(tag, safe='/')}"
+    ann_tag = tag if annotated_tag_name is None else annotated_tag_name
+    if annotated_depth == 0:
+        ref_obj = {"type": "commit", "sha": commit_sha}
+    elif annotated_depth == 1:
+        ref_obj = {"type": "tag", "sha": ANNOTATED_TAG_SHA_1}
+        responses[f"{fetch_ffi.REPO_API_URL}/git/tags/{ANNOTATED_TAG_SHA_1}"] = json.dumps(
+            {
+                "tag": ann_tag,
+                "object": {"type": "commit", "sha": commit_sha},
+            }
+        ).encode("utf-8")
+    else:
+        ref_obj = {"type": "tag", "sha": ANNOTATED_TAG_SHA_1}
+        responses[f"{fetch_ffi.REPO_API_URL}/git/tags/{ANNOTATED_TAG_SHA_1}"] = json.dumps(
+            {
+                "tag": ann_tag,
+                "object": {"type": "tag", "sha": ANNOTATED_TAG_SHA_2},
+            }
+        ).encode("utf-8")
+        responses[f"{fetch_ffi.REPO_API_URL}/git/tags/{ANNOTATED_TAG_SHA_2}"] = json.dumps(
+            {
+                "tag": ann_tag,
+                "object": {"type": "commit", "sha": commit_sha},
+            }
+        ).encode("utf-8")
+
+    responses[ref_api_url] = json.dumps({"ref": f"refs/tags/{tag}", "object": ref_obj}).encode(
+        "utf-8"
+    )
+    responses[f"{fetch_ffi.REPO_API_URL}/contents/livekit-ffi/Cargo.toml?ref={commit_sha}"] = (
+        _cargo_contents_payload(version if cargo_version is None else cargo_version, package_name)
+    )
     return responses, expected
 
 
@@ -308,7 +390,7 @@ def test_update_manifest_fails_closed_without_modifying_existing_manifest(tmp_pa
     original = json.dumps({"assets": {}, "version": "0.20.0"}, indent=2, sort_keys=True) + "\n"
     manifest.write_bytes(original.encode("utf-8"))
 
-    # Missing asset (HTTP 404)
+    # Missing asset (HTTP 404 during archive download after metadata passes)
     responses, _ = _release_payloads("0.21.0")
     missing_url = fetch_ffi.release_asset_url("0.21.0", "ffi-windows-arm64.zip")
     del responses[missing_url]
@@ -440,5 +522,128 @@ def test_main_update_manifest_cli(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     assert exc_info.value.code == 2
 
     with pytest.raises(SystemExit) as exc_info:
+        fetch_ffi.main(
+            ["--output", str(tmp_path / "out"), "--expected-commit", DEFAULT_TEST_COMMIT]
+        )
+    assert exc_info.value.code == 2
+
+    with pytest.raises(SystemExit) as exc_info:
         fetch_ffi.main([])
     assert exc_info.value.code == 2
+
+
+def test_annotated_tags_peel_and_validate_expected_commit(tmp_path: Path) -> None:
+    version = "0.21.0"
+    for depth in (1, 2):
+        responses, expected = _release_payloads(version, annotated_depth=depth)
+        manifest = tmp_path / f"ffi_digests_d{depth}.json"
+        digests = fetch_ffi.update_manifest(
+            manifest_path=manifest,
+            version=version,
+            expected_commit=DEFAULT_TEST_COMMIT,
+            opener=_FakeOpener(responses),
+        )
+        assert digests == expected
+
+
+def test_release_tag_target_rejects_moved_or_mismatched_tags(tmp_path: Path) -> None:
+    manifest = tmp_path / "ffi_digests.json"
+    original = b'{"assets": {}, "version": "0.20.0"}\n'
+    manifest.write_bytes(original)
+
+    # 1. Release metadata tag_name mismatch (e.g. renamed tag redirect)
+    r_bad_rel_tag, _ = _release_payloads("0.21.0", release_tag_name="livekit-ffi/v0.20.0")
+    with pytest.raises(SystemExit, match="Release tag mismatch"):
+        fetch_ffi.update_manifest(
+            manifest_path=manifest, version="0.21.0", opener=_FakeOpener(r_bad_rel_tag)
+        )
+    assert manifest.read_bytes() == original
+
+    # 2. Draft or unexpected prerelease
+    r_draft, _ = _release_payloads("0.21.0", draft=True)
+    with pytest.raises(SystemExit, match="draft"):
+        fetch_ffi.update_manifest(
+            manifest_path=manifest, version="0.21.0", opener=_FakeOpener(r_draft)
+        )
+    r_pre, _ = _release_payloads("0.21.0", prerelease=True)
+    with pytest.raises(SystemExit, match="prerelease"):
+        fetch_ffi.update_manifest(
+            manifest_path=manifest, version="0.21.0", opener=_FakeOpener(r_pre)
+        )
+    assert manifest.read_bytes() == original
+
+    # 3. Annotated tag object points to a different tag name
+    r_bad_ann, _ = _release_payloads(
+        "0.21.0", annotated_depth=1, annotated_tag_name="livekit-ffi/v0.20.0"
+    )
+    with pytest.raises(SystemExit, match="Annotated tag name"):
+        fetch_ffi.update_manifest(
+            manifest_path=manifest, version="0.21.0", opener=_FakeOpener(r_bad_ann)
+        )
+    assert manifest.read_bytes() == original
+
+    # 4. Annotated tag cycle / excessive dereference depth fails closed
+    r_cycle, _ = _release_payloads("0.21.0", annotated_depth=1)
+    r_cycle[f"{fetch_ffi.REPO_API_URL}/git/tags/{ANNOTATED_TAG_SHA_1}"] = json.dumps(
+        {
+            "tag": "livekit-ffi/v0.21.0",
+            "object": {"type": "tag", "sha": ANNOTATED_TAG_SHA_1},
+        }
+    ).encode("utf-8")
+    with pytest.raises(SystemExit, match="dereference depth"):
+        fetch_ffi.update_manifest(
+            manifest_path=manifest, version="0.21.0", opener=_FakeOpener(r_cycle)
+        )
+    assert manifest.read_bytes() == original
+
+    # 5. Moved tag / TOCTOU mismatch against --expected-commit
+    r_moved, _ = _release_payloads("0.21.0")
+    other_commit = "f" * 40
+    with pytest.raises(SystemExit, match="target commit"):
+        fetch_ffi.update_manifest(
+            manifest_path=manifest,
+            version="0.21.0",
+            expected_commit=other_commit,
+            opener=_FakeOpener(r_moved),
+        )
+    assert manifest.read_bytes() == original
+
+    # 6. Resolved commit Cargo.toml has wrong version or wrong crate name
+    r_wrong_ver, _ = _release_payloads("0.21.0", cargo_version="0.20.0")
+    with pytest.raises(SystemExit, match="livekit-ffi version"):
+        fetch_ffi.update_manifest(
+            manifest_path=manifest, version="0.21.0", opener=_FakeOpener(r_wrong_ver)
+        )
+    r_wrong_pkg, _ = _release_payloads("0.21.0", package_name="webrtc-sys")
+    with pytest.raises(SystemExit, match="Package name"):
+        fetch_ffi.update_manifest(
+            manifest_path=manifest, version="0.21.0", opener=_FakeOpener(r_wrong_pkg)
+        )
+    assert manifest.read_bytes() == original
+
+    # 7. Archive download redirect resolving to a different release tag on github.com
+    r_redir, _ = _release_payloads("0.21.0")
+    asset_url = fetch_ffi.release_asset_url("0.21.0", "ffi-linux-x86_64.zip")
+    wrong_tag_url = "https://github.com/livekit/rust-sdks/releases/download/livekit-ffi/v0.20.0/ffi-linux-x86_64.zip"
+    with pytest.raises(SystemExit, match="unexpected tag"):
+        fetch_ffi.update_manifest(
+            manifest_path=manifest,
+            version="0.21.0",
+            opener=_FakeOpener(r_redir, final_urls={asset_url: wrong_tag_url}),
+        )
+    assert manifest.read_bytes() == original
+
+    # Also verify _SafeHttpsRedirectHandler blocks cross-tag github.com redirect before dialing
+    handler = fetch_ffi._SafeHttpsRedirectHandler("livekit-ffi/v0.21.0")
+    req = urllib.request.Request(asset_url)
+    with pytest.raises(ValueError, match="unexpected tag"):
+        handler.redirect_request(req, None, 302, "Found", http.client.HTTPMessage(), wrong_tag_url)
+    cdn_req = handler.redirect_request(
+        req,
+        None,
+        302,
+        "Found",
+        http.client.HTTPMessage(),
+        "https://objects.githubusercontent.com/github-production-release-asset/ffi.zip",
+    )
+    assert cdn_req is not None

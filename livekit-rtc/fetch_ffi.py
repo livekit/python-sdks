@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
 import hmac
 import http.client
@@ -20,16 +21,20 @@ import zipfile
 import zlib
 from pathlib import Path
 from typing import IO
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parent
 DEFAULT_MANIFEST = ROOT / "ffi_digests.json"
 DEFAULT_CARGO = ROOT / "rust-sdks" / "livekit-ffi" / "Cargo.toml"
+HEX40_RE = re.compile(r"^[0-9a-f]{40}$")
 HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
 SEMVER_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+([+-][0-9A-Za-z.-]+)?$")
 TRUTHY = frozenset(("1", "true", "yes", "on"))
 FALSY = frozenset(("", "0", "false", "no", "off"))
+REPO_API_URL = "https://api.github.com/repos/livekit/rust-sdks"
 REPO_DOWNLOAD_URL = "https://github.com/livekit/rust-sdks/releases/download"
+GITHUB_AUTH_HOSTS = frozenset(("github.com", "api.github.com"))
+MAX_TAG_DEREF_DEPTH = 4
 MANIFEST_ASSETS: tuple[str, ...] = (
     "ffi-linux-arm64.zip",
     "ffi-linux-x86_64.zip",
@@ -81,11 +86,38 @@ def target_arch(os_name: str, env: dict[str, str] | None = None) -> str:
     return mapping[arch]
 
 
-def read_cargo_version(cargo_toml: Path) -> str:
-    m = re.search(r'^version\s*=\s*"([^"]+)"', cargo_toml.read_text(encoding="utf-8"), re.M)
+def _parse_cargo_package_version(
+    cargo_text: str,
+    source: str,
+    *,
+    expected_name: str | None = None,
+) -> str:
+    pkg_header = re.search(r"^\s*\[package\]\s*$", cargo_text, re.MULTILINE)
+    if pkg_header is not None:
+        rest = cargo_text[pkg_header.end() :]
+        next_section = re.search(r"^\s*\[", rest, re.MULTILINE)
+        section = rest[: next_section.start()] if next_section is not None else rest
+    elif expected_name is None:
+        section = cargo_text
+    else:
+        raise SystemExit(f"Missing [package] section in {source}")
+
+    if expected_name is not None:
+        name_match = re.search(r'^name\s*=\s*"([^"]+)"', section, re.MULTILINE)
+        actual_name = name_match.group(1) if name_match is not None else None
+        if actual_name != expected_name:
+            raise SystemExit(
+                f"Package name {actual_name!r} in {source} != expected {expected_name!r}"
+            )
+
+    m = re.search(r'^version\s*=\s*"([^"]+)"', section, re.MULTILINE)
     if not m or not SEMVER_RE.fullmatch(m.group(1)):
-        raise SystemExit(f"Could not parse valid livekit-ffi version from {cargo_toml}")
+        raise SystemExit(f"Could not parse valid livekit-ffi version from {source}")
     return m.group(1)
+
+
+def read_cargo_version(cargo_toml: Path) -> str:
+    return _parse_cargo_package_version(cargo_toml.read_text(encoding="utf-8"), str(cargo_toml))
 
 
 def resolve_expected_digest(
@@ -133,8 +165,21 @@ def resolve_expected_digest(
     return digest
 
 
+def _assert_expected_github_release_url(url: str, expected_tag: str) -> None:
+    parsed = urlsplit(url)
+    if parsed.hostname != "github.com":
+        return
+    expected_prefix = f"/livekit/rust-sdks/releases/download/{expected_tag}/"
+    if not unquote(parsed.path).startswith(expected_prefix):
+        raise ValueError(f"Release download URL resolved to unexpected tag: {url}")
+
+
 class _SafeHttpsRedirectHandler(urllib.request.HTTPRedirectHandler):
     """Block HTTPS->HTTP downgrades BEFORE dialing and strip Authorization on cross-host redirects."""
+
+    def __init__(self, expected_release_tag: str | None = None) -> None:
+        super().__init__()
+        self._expected_release_tag = expected_release_tag
 
     def redirect_request(
         self,
@@ -147,6 +192,8 @@ class _SafeHttpsRedirectHandler(urllib.request.HTTPRedirectHandler):
     ) -> urllib.request.Request | None:
         if urlsplit(newurl).scheme != "https":
             raise ValueError(f"Refusing non-HTTPS redirect: {newurl}")
+        if self._expected_release_tag is not None:
+            _assert_expected_github_release_url(newurl, self._expected_release_tag)
         new_req = super().redirect_request(req, fp, code, msg, headers, newurl)
         if new_req is not None and urlsplit(newurl).hostname != urlsplit(req.full_url).hostname:
             for key in list(new_req.headers):
@@ -221,8 +268,184 @@ def verify_and_extract(archive: Path, expected_sha256: str | None, output_dir: P
             shutil.move(str(item), str(dest))
 
 
+def release_tag(version: str) -> str:
+    return f"livekit-ffi/v{version}"
+
+
 def release_asset_url(version: str, asset_name: str) -> str:
-    return f"{REPO_DOWNLOAD_URL}/{quote(f'livekit-ffi/v{version}', safe='')}/{asset_name}"
+    return f"{REPO_DOWNLOAD_URL}/{quote(release_tag(version), safe='')}/{asset_name}"
+
+
+def _build_github_request(url: str, *, accept: str | None = None) -> urllib.request.Request:
+    if urlsplit(url).scheme != "https":
+        raise SystemExit(f"Refusing non-HTTPS URL: {url}")
+    headers = {"User-Agent": "livekit-python-sdks-fetch-ffi/1.0"}
+    if accept is not None:
+        headers["Accept"] = accept
+    req = urllib.request.Request(url, headers=headers)
+    token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
+    if token and urlsplit(url).hostname in GITHUB_AUTH_HOSTS:
+        req.add_unredirected_header("Authorization", f"Bearer {token}")
+    return req
+
+
+def _fetch_github_json(
+    url: str,
+    *,
+    timeout: int,
+    opener: urllib.request.OpenerDirector,
+) -> dict[str, object]:
+    req = _build_github_request(url, accept="application/vnd.github+json")
+    try:
+        with opener.open(req, timeout=timeout) as resp:
+            if urlsplit(resp.geturl()).scheme != "https":
+                raise SystemExit(f"Refusing non-HTTPS final URL: {resp.geturl()}")
+            raw = resp.read()
+    except urllib.error.HTTPError as exc:
+        exc.close()
+        raise SystemExit(f"GitHub API request failed for {url}: {exc}") from exc
+    except TimeoutError as exc:
+        raise SystemExit(f"Timed out querying GitHub API {url}: {exc}") from exc
+    except (http.client.HTTPException, OSError, ValueError) as exc:
+        raise SystemExit(f"GitHub API request failed for {url}: {exc}") from exc
+
+    try:
+        payload = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise SystemExit(f"Invalid JSON from GitHub API {url}: {exc}") from exc
+    if not isinstance(payload, dict):
+        raise SystemExit(f"Expected JSON object from GitHub API {url}")
+    return payload
+
+
+def verify_release_tag_target(
+    *,
+    version: str,
+    assets: tuple[str, ...] = MANIFEST_ASSETS,
+    expected_commit: str | None = None,
+    timeout: int = 120,
+    opener: urllib.request.OpenerDirector | None = None,
+) -> tuple[str, dict[str, str]]:
+    if not SEMVER_RE.fullmatch(version):
+        raise SystemExit(f"Invalid version: {version!r}")
+    if expected_commit is not None and not HEX40_RE.fullmatch(expected_commit):
+        raise SystemExit(
+            f"Invalid expected commit SHA (must be 40 lowercase hex chars): {expected_commit!r}"
+        )
+
+    expected_tag = release_tag(version)
+    http_opener = opener or urllib.request.build_opener(_SafeHttpsRedirectHandler(expected_tag))
+
+    release_url = f"{REPO_API_URL}/releases/tags/{quote(expected_tag, safe='')}"
+    release_data = _fetch_github_json(release_url, timeout=timeout, opener=http_opener)
+    if release_data.get("draft") is not False:
+        raise SystemExit(f"Refusing draft release for {expected_tag!r}")
+    if "-" not in version and release_data.get("prerelease") is not False:
+        raise SystemExit(f"Refusing prerelease tag {expected_tag!r} for stable version {version!r}")
+    actual_release_tag = release_data.get("tag_name")
+    if actual_release_tag != expected_tag:
+        raise SystemExit(
+            f"Release tag mismatch: resolved {actual_release_tag!r}, expected {expected_tag!r}"
+        )
+
+    raw_assets = release_data.get("assets")
+    if not isinstance(raw_assets, list):
+        raise SystemExit(f"Release {expected_tag!r} metadata is missing assets list")
+    published_assets: dict[str, str] = {}
+    for entry in raw_assets:
+        if isinstance(entry, dict):
+            name = entry.get("name")
+            dl_url = entry.get("browser_download_url")
+            if isinstance(name, str) and isinstance(dl_url, str):
+                published_assets[name] = dl_url
+
+    verified_urls: dict[str, str] = {}
+    for asset_name in sorted(set(assets)):
+        dl_url = published_assets.get(asset_name)
+        if dl_url is None:
+            raise SystemExit(f"Release {expected_tag!r} is missing asset {asset_name!r}")
+        canonical_urls = {
+            f"{REPO_DOWNLOAD_URL}/{expected_tag}/{asset_name}",
+            release_asset_url(version, asset_name),
+        }
+        if dl_url not in canonical_urls:
+            raise SystemExit(
+                f"Asset {asset_name!r} download URL {dl_url!r} does not match tag {expected_tag!r}"
+            )
+        verified_urls[asset_name] = release_asset_url(version, asset_name)
+
+    ref_url = f"{REPO_API_URL}/git/ref/tags/{quote(expected_tag, safe='/')}"
+    ref_data = _fetch_github_json(ref_url, timeout=timeout, opener=http_opener)
+    expected_ref = f"refs/tags/{expected_tag}"
+    if ref_data.get("ref") != expected_ref:
+        raise SystemExit(
+            f"Git tag ref mismatch: got {ref_data.get('ref')!r}, expected {expected_ref!r}"
+        )
+
+    obj = ref_data.get("object")
+    commit_sha: str | None = None
+    for _ in range(MAX_TAG_DEREF_DEPTH):
+        if not isinstance(obj, dict):
+            raise SystemExit(f"Malformed git object while resolving {expected_ref!r}")
+        obj_type = obj.get("type")
+        obj_sha = obj.get("sha")
+        if not isinstance(obj_sha, str) or not HEX40_RE.fullmatch(obj_sha):
+            raise SystemExit(
+                f"Invalid git object SHA while resolving {expected_ref!r}: {obj_sha!r}"
+            )
+        if obj_type == "commit":
+            commit_sha = obj_sha
+            break
+        if obj_type == "tag":
+            tag_data = _fetch_github_json(
+                f"{REPO_API_URL}/git/tags/{obj_sha}",
+                timeout=timeout,
+                opener=http_opener,
+            )
+            if tag_data.get("tag") != expected_tag:
+                raise SystemExit(
+                    f"Annotated tag name {tag_data.get('tag')!r} != expected {expected_tag!r}"
+                )
+            obj = tag_data.get("object")
+            continue
+        raise SystemExit(f"Unexpected git object type {obj_type!r} for {expected_ref!r}")
+
+    if commit_sha is None:
+        raise SystemExit(
+            f"Exceeded max annotated tag dereference depth ({MAX_TAG_DEREF_DEPTH}) for {expected_ref!r}"
+        )
+
+    if expected_commit is not None and commit_sha != expected_commit:
+        raise SystemExit(
+            f"Release tag {expected_tag!r} target commit {commit_sha} != expected {expected_commit}"
+        )
+
+    cargo_url = f"{REPO_API_URL}/contents/livekit-ffi/Cargo.toml?ref={commit_sha}"
+    cargo_data = _fetch_github_json(cargo_url, timeout=timeout, opener=http_opener)
+    cargo_b64 = cargo_data.get("content")
+    if (
+        cargo_data.get("type") != "file"
+        or cargo_data.get("encoding") != "base64"
+        or not isinstance(cargo_b64, str)
+    ):
+        raise SystemExit(f"Unexpected Cargo.toml response at commit {commit_sha}")
+    try:
+        cargo_text = base64.b64decode(cargo_b64).decode("utf-8")
+    except (ValueError, UnicodeDecodeError) as exc:
+        raise SystemExit(f"Failed to decode Cargo.toml at commit {commit_sha}: {exc}") from exc
+
+    cargo_version = _parse_cargo_package_version(
+        cargo_text,
+        f"livekit-ffi/Cargo.toml@{commit_sha}",
+        expected_name="livekit-ffi",
+    )
+    if cargo_version != version:
+        raise SystemExit(
+            f"Tag {expected_tag!r} commit {commit_sha} has livekit-ffi version "
+            f"{cargo_version!r}, expected {version!r}"
+        )
+
+    return commit_sha, verified_urls
 
 
 def _download_to_file(
@@ -231,18 +454,18 @@ def _download_to_file(
     *,
     timeout: int = 120,
     opener: urllib.request.OpenerDirector | None = None,
+    expected_release_tag: str | None = None,
 ) -> None:
-    if urlsplit(url).scheme != "https":
-        raise SystemExit(f"Refusing non-HTTPS URL: {url}")
-    req = urllib.request.Request(url, headers={"User-Agent": "livekit-python-sdks-fetch-ffi/1.0"})
-    token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
-    if token and urlsplit(url).hostname == "github.com":
-        req.add_unredirected_header("Authorization", f"Bearer {token}")
-
-    http_opener = opener or urllib.request.build_opener(_SafeHttpsRedirectHandler)
+    req = _build_github_request(url)
+    http_opener = opener or urllib.request.build_opener(
+        _SafeHttpsRedirectHandler(expected_release_tag)
+    )
     with http_opener.open(req, timeout=timeout) as resp:
-        if urlsplit(resp.geturl()).scheme != "https":
-            raise SystemExit(f"Refusing non-HTTPS final URL: {resp.geturl()}")
+        final_url = resp.geturl()
+        if urlsplit(final_url).scheme != "https":
+            raise SystemExit(f"Refusing non-HTTPS final URL: {final_url}")
+        if expected_release_tag is not None:
+            _assert_expected_github_release_url(final_url, expected_release_tag)
         expected_len = resp.headers.get("Content-Length")
         total = 0
         with dest.open("wb") as fh:
@@ -297,6 +520,7 @@ def collect_release_digests(
     *,
     version: str,
     assets: tuple[str, ...] = MANIFEST_ASSETS,
+    expected_commit: str | None = None,
     timeout: int = 120,
     opener: urllib.request.OpenerDirector | None = None,
 ) -> dict[str, str]:
@@ -304,14 +528,29 @@ def collect_release_digests(
         raise SystemExit(f"Invalid version: {version!r}")
     if not assets:
         raise SystemExit("No release assets specified.")
+    expected_tag = release_tag(version)
+    http_opener = opener or urllib.request.build_opener(_SafeHttpsRedirectHandler(expected_tag))
+    _, verified_urls = verify_release_tag_target(
+        version=version,
+        assets=assets,
+        expected_commit=expected_commit,
+        timeout=timeout,
+        opener=http_opener,
+    )
     digests: dict[str, str] = {}
     with tempfile.TemporaryDirectory() as tmp:
         tmp_root = Path(tmp)
         for asset_name in sorted(set(assets)):
-            url = release_asset_url(version, asset_name)
+            url = verified_urls[asset_name]
             archive = tmp_root / asset_name
             try:
-                _download_to_file(url, archive, timeout=timeout, opener=opener)
+                _download_to_file(
+                    url,
+                    archive,
+                    timeout=timeout,
+                    opener=http_opener,
+                    expected_release_tag=expected_tag,
+                )
                 _validate_archive(archive, asset_name)
             except urllib.error.HTTPError as exc:
                 exc.close()
@@ -322,7 +561,13 @@ def collect_release_digests(
                 raise SystemExit(
                     f"Timed out downloading {asset_name} for livekit-ffi v{version}: {exc}"
                 ) from exc
-            except (http.client.HTTPException, OSError, zlib.error, RuntimeError) as exc:
+            except (
+                http.client.HTTPException,
+                OSError,
+                zlib.error,
+                RuntimeError,
+                ValueError,
+            ) as exc:
                 raise SystemExit(
                     f"Failed to download {asset_name} for livekit-ffi v{version}: {exc}"
                 ) from exc
@@ -339,12 +584,14 @@ def update_manifest(
     manifest_path: Path,
     version: str,
     assets: tuple[str, ...] = MANIFEST_ASSETS,
+    expected_commit: str | None = None,
     timeout: int = 120,
     opener: urllib.request.OpenerDirector | None = None,
 ) -> dict[str, str]:
     digests = collect_release_digests(
         version=version,
         assets=assets,
+        expected_commit=expected_commit,
         timeout=timeout,
         opener=opener,
     )
@@ -382,6 +629,11 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Fetch all release archives for the target version and rewrite the digest manifest.",
     )
+    ap.add_argument(
+        "--expected-commit",
+        default=None,
+        help="Expected 40-char git commit SHA that the livekit-ffi release tag must resolve to.",
+    )
     args = ap.parse_args(argv)
 
     if args.update_manifest:
@@ -389,15 +641,22 @@ def main(argv: list[str] | None = None) -> int:
             ap.error(
                 "--update-manifest cannot be combined with --output, --platform, --arch, or --strict"
             )
-    elif args.output is None:
-        ap.error("--output is required unless --update-manifest is set")
+    else:
+        if args.expected_commit is not None:
+            ap.error("--expected-commit requires --update-manifest")
+        if args.output is None:
+            ap.error("--output is required unless --update-manifest is set")
 
     version = args.version or read_cargo_version(DEFAULT_CARGO)
     if not SEMVER_RE.fullmatch(version):
         raise SystemExit(f"Invalid version: {version!r}")
 
     if args.update_manifest:
-        update_manifest(manifest_path=args.manifest, version=version)
+        update_manifest(
+            manifest_path=args.manifest,
+            version=version,
+            expected_commit=args.expected_commit,
+        )
         return 0
 
     output_dir: Path | None = args.output
