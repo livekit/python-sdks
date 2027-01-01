@@ -809,8 +809,8 @@ class SipService(Service):
         if trunk_id:
             create.sip_trunk_id = trunk_id
 
-        if outbound_trunk_config:
-            create.trunk = outbound_trunk_config
+        if outbound_trunk_config is not None:
+            create.trunk.CopyFrom(outbound_trunk_config)
 
         try:
             return await self._client.request(
